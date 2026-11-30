@@ -14,6 +14,8 @@ export function composeImPersonaPrompt({
   persona = {},
   state = {},
   text = '',
+  visionText = '',
+  imageUnseen = false,
   memories = {},
   platform = 'weixin',
   trusted = true,
@@ -55,6 +57,10 @@ export function composeImPersonaPrompt({
     memBits.length ? `可参考的记忆：\n${memBits.join('\n')}` : '暂无额外记忆。',
     identityLine,
     groupRules,
+    visionText ? `对方发来的图片内容：${clip(visionText, 200)}` : null,
+    imageUnseen
+      ? '注意：对方发来了一张图片，但这次没有拿到图片内容。绝对不要猜测或编造图片里有什么；只照对方的文字回应，必要时直说这次没看清、请对方描述。'
+      : null,
     `对方刚在${platformLabel}上说：「${clip(text.replace(/\s+/g, ' '), 200)}」`,
     '要求：只输出一段话（一两句口语），完全贴合人设与心情。',
     '禁止：分点、空行、小标题、「顺带一句」、解释规则、客服腔、「你说的「…」我收到了」、调用任何工具。',

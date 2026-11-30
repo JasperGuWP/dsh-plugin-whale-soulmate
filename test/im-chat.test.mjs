@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { appendImChat, listImChat, listImContacts, recentImBotSend } from '../packages/soulmate-core/im-chat.mjs';
 import { composeImPersonaPrompt, extractImReplyText } from '../packages/soulmate-core/im-reply.mjs';
+import { resolveVisionModel } from '../packages/soulmate-core/llm-model-pick.mjs';
 
 test('im-chat: append + contacts + peer timeline paging', async () => {
   const root = await mkdtemp(join(tmpdir(), 'soulmate-im-chat-'));
@@ -57,6 +58,37 @@ test('im-reply: persona prompt asks for in-character speech, extract text', () =
   assert.equal(extractImReplyText('直接字符串'), '直接字符串');
   assert.equal(extractImReplyText({ choices: [{ message: { content: '嵌套回复' } }] }), '嵌套回复');
   assert.equal(extractImReplyText({ content: [{ type: 'text', text: '块' }, { type: 'text', text: '拼接' }] }), '块拼接');
+
+  const visionPrompt = composeImPersonaPrompt({
+    persona: { name: '大海' },
+    text: '[图片]',
+    visionText: '一张切开的柠檬照片',
+    platform: 'weixin',
+  });
+  assert.match(visionPrompt, /对方发来的图片内容：一张切开的柠檬照片/);
+
+  const unseenPrompt = composeImPersonaPrompt({
+    persona: { name: '大海' },
+    text: '[图片]',
+    imageUnseen: true,
+    platform: 'weixin',
+  });
+  assert.match(unseenPrompt, /绝对不要猜测或编造图片里有什么/);
+  assert.doesNotMatch(unseenPrompt, /对方发来的图片内容/);
+});
+
+test('vision model pick: skips the text-only default and image generators', () => {
+  const models = [
+    { id: 'qwen4-max', name: 'qwen4-max' },
+    { id: 'qwen3.8-flash', name: 'Qwen3.8 Flash', input: ['text', 'image'] },
+    { id: 'qwen-image-3.0-pro', name: 'qwen-image-3.0-pro', input: ['text', 'image'] },
+    { id: 'auto', name: 'auto', input: ['text', 'image'] },
+  ];
+  assert.equal(resolveVisionModel({ models }).id, 'qwen3.8-flash');
+  assert.equal(resolveVisionModel({ models, preferredId: 'my-vl' }).id, 'my-vl');
+  assert.equal(resolveVisionModel({ models: [{ id: 'qwen4-max' }] }).id, '');
+  // catalogs without `input` metadata: known multimodal ids still rescue the pick
+  assert.equal(resolveVisionModel({ models: [{ id: 'qwen4-max' }, { id: 'qwen3.8-flash' }] }).id, 'qwen3.8-flash');
 });
 
 test('im-chat: group threads are one conversation, DMs do not leak into them', async () => {

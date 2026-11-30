@@ -286,6 +286,10 @@ export const DEFAULT_CONFIG = Object.freeze({
     imProactiveActivePush: true,
     // QQ 入站图片交给宿主多模态模型写描述（时间线/记忆星可见图片内容）。
     qqVisionEnabled: true,
+    // 微信入站图片：iLink 加密 CDN 下载 → 解密 → 宿主多模态描述（时间线/记忆星可见）。
+    weixinVisionEnabled: true,
+    // 图片描述用的宿主模型 id；空 = 自动挑一个支持 image 输入的模型（避免默认文本模型报错）。
+    imVisionModel: '',
     // Owner identity per platform (the human's own account id). In a group this is how
     // she tells 主人 apart from 群友; empty = everyone in the group is a stranger.
     imOwnerWeixin: '',

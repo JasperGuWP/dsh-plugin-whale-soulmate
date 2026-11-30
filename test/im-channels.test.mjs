@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHmac, createPrivateKey, createPublicKey, verify as edVerify } from 'node:crypto';
+import { createCipheriv, createHmac, createPrivateKey, createPublicKey, verify as edVerify } from 'node:crypto';
 import { mkdtemp, rm, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,6 +24,7 @@ import {
   startWeixinQrLogin,
 } from '../packages/soulmate-im/index.mjs';
 import { readPrivacyAudit } from '../packages/soulmate-core/privacy-firewall.mjs';
+import { listImChat } from '../packages/soulmate-core/im-chat.mjs';
 
 // ---------------------------------------------------------------------------
 // helpers
@@ -279,6 +280,195 @@ test('weixin: QR login -> token only in credentials.json -> long-poll -> [im:wei
       const statusBody = (await status).body;
       noSecretLeak(statusBody, [TOKEN]);
       assert.equal(JSON.parse(statusBody).platforms.weixin.configured, true);
+    }
+  );
+});
+
+test('weixin: image-only message is downloaded, decrypted, described and never dropped', async () => {
+  const KEY = Buffer.from('0123456789abcdef', 'ascii');
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x02, 0x03]);
+  const cipher = createCipheriv('aes-128-ecb', KEY, null);
+  const ciphertext = Buffer.concat([cipher.update(JPEG), cipher.final()]);
+  const cdnCalls = [];
+
+  await withIm(
+    {
+      [`POST ${WX}/ilink/bot/getupdates`]: {
+        ret: 0,
+        get_updates_buf: 'BUF-IMG',
+        msgs: [{
+          from_user_id: 'owner456@im.wechat',
+          message_type: 1,
+          context_token: 'ctx-img',
+          message_id: 'm-img-1',
+          item_list: [{
+            type: 2,
+            image_item: {
+              media: { encrypt_query_param: 'enc-param-1', aes_key: KEY.toString('base64') },
+              mid_size: ciphertext.length,
+            },
+          }],
+        }],
+      },
+      [`POST ${WX}/ilink/bot/sendmessage`]: { ret: 0 },
+    },
+    async ({ service, home, net }) => {
+      await saveImCredentials(home, 'weixin', { token: 'tok_abcdefghijkl', userId: 'owner456@im.wechat' });
+      const describeCalls = [];
+      let replyGeneratorCalls = 0;
+      const fetchImpl = async (url, init = {}) => {
+        if (String(url).startsWith('https://cdn.test/c2c/download?')) {
+          cdnCalls.push(String(url));
+          return new Response(ciphertext, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+        }
+        return net.fetchImpl(url, init);
+      };
+      const res = await pollWeixinUpdatesOnce(service, {
+        fetchImpl,
+        weixinCdnBaseUrl: 'https://cdn.test/c2c',
+        describeWeixinImage: async ({ dataUrl }) => {
+          describeCalls.push(dataUrl);
+          return '一张切开的柠檬照片';
+        },
+        replyGenerator: async () => {
+          replyGeneratorCalls += 1;
+          return '不该走到这里';
+        },
+      });
+      assert.equal(res.ok, true, JSON.stringify(res));
+      assert.equal(res.handled, 1, 'image-only message must not be dropped');
+      assert.equal(replyGeneratorCalls, 0, 'image-only answer is the description, no home-session nudge');
+      assert.equal(res.results[0].reply, '一张切开的柠檬照片');
+
+      // decrypt produced the original JPEG and handed the host a data: URL
+      assert.equal(cdnCalls.length, 1);
+      assert.match(cdnCalls[0], /encrypted_query_param=enc-param-1/);
+      assert.equal(describeCalls.length, 1);
+      assert.match(describeCalls[0], /^data:image\/jpeg;base64,/);
+      assert.deepEqual(Buffer.from(describeCalls[0].split(',')[1], 'base64'), JPEG);
+
+      // timeline: [图片] placeholder + description on the media item
+      const rows = await listImChat(home, { platform: 'weixin', peerId: 'owner456@im.wechat' });
+      const userRow = rows.find((r) => r.role === 'user');
+      assert.equal(userRow.text, '[图片]');
+      assert.deepEqual(userRow.media, [{ contentType: 'image', url: '', description: '一张切开的柠檬照片' }]);
+
+      // diagnostics journal: exactly one success for the image
+      const journal = (await readFile(join(home.logsDir, 'weixin-vision.jsonl'), 'utf8'))
+        .trim().split('\n').map((l) => JSON.parse(l));
+      assert.equal(journal.length, 1);
+      assert.equal(journal[0].ok, true);
+      assert.equal(journal[0].messageId, 'm-img-1');
+      assert.equal(journal[0].text, '一张切开的柠檬照片');
+    }
+  );
+});
+
+test('weixin: broken image never silences the reply and leaves a diagnosable journal row', async () => {
+  await withIm(
+    {
+      [`POST ${WX}/ilink/bot/getupdates`]: {
+        ret: 0,
+        get_updates_buf: 'BUF-BAD',
+        msgs: [{
+          from_user_id: 'owner456@im.wechat',
+          message_type: 1,
+          context_token: 'ctx-bad',
+          message_id: 'm-bad-1',
+          item_list: [{ type: 2, image_item: { media: {}, thumb_size: 12 } }],
+        }],
+      },
+      [`POST ${WX}/ilink/bot/sendmessage`]: { ret: 0 },
+    },
+    async ({ service, home, opts }) => {
+      await saveImCredentials(home, 'weixin', { token: 'tok_abcdefghijkl', userId: 'owner456@im.wechat' });
+      let replyGeneratorCalls = 0;
+      const res = await pollWeixinUpdatesOnce(service, {
+        ...opts,
+        describeWeixinImage: async () => 'never called',
+        replyGenerator: async () => {
+          replyGeneratorCalls += 1;
+          return '不该走到这里';
+        },
+      });
+      assert.equal(res.ok, true);
+      assert.equal(res.handled, 1);
+      assert.match(res.results[0].reply, /没看清/);
+      assert.equal(replyGeneratorCalls, 0, 'failed image-only vision answers honestly instead of nudging the home session');
+
+      const journal = (await readFile(join(home.logsDir, 'weixin-vision.jsonl'), 'utf8'))
+        .trim().split('\n').map((l) => JSON.parse(l));
+      const bad = journal.find((r) => r.messageId === 'm-bad-1');
+      assert.ok(bad, 'a journal row must explain the failure');
+      assert.equal(bad.ok, false);
+      assert.match(bad.error, /missing-encrypt_query_param/);
+      assert.deepEqual(bad.imageKeys, ['media', 'thumb_size']);
+      assert.deepEqual(bad.mediaKeys, []);
+
+      const rows = await listImChat(home, { platform: 'weixin', peerId: 'owner456@im.wechat' });
+      assert.equal(rows.find((r) => r.role === 'user').text, '[图片]');
+      assert.equal((await sendWeixinMessage(home, { toUserId: 'owner456@im.wechat', text: 'x' }, opts)).ok, true);
+    }
+  );
+});
+
+test('weixin: image with a caption still goes through the persona reply with vision context', async () => {
+  const KEY = Buffer.from('0123456789abcdef', 'ascii');
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x01]);
+  const cipher = createCipheriv('aes-128-ecb', KEY, null);
+  const ciphertext = Buffer.concat([cipher.update(JPEG), cipher.final()]);
+
+  await withIm(
+    {
+      [`POST ${WX}/ilink/bot/getupdates`]: {
+        ret: 0,
+        get_updates_buf: 'BUF-CAP',
+        msgs: [{
+          from_user_id: 'owner456@im.wechat',
+          message_type: 1,
+          context_token: 'ctx-cap',
+          message_id: 'm-cap-1',
+          item_list: [
+            { type: 1, text_item: { text: '看看这张图' } },
+            {
+              type: 2,
+              image_item: {
+                media: { encrypt_query_param: 'enc-2', aes_key: KEY.toString('base64') },
+                mid_size: ciphertext.length,
+              },
+            },
+          ],
+        }],
+      },
+      [`POST ${WX}/ilink/bot/sendmessage`]: { ret: 0 },
+    },
+    async ({ service, home, net }) => {
+      await saveImCredentials(home, 'weixin', { token: 'tok_abcdefghijkl', userId: 'owner456@im.wechat' });
+      const fetchImpl = async (url, init = {}) => {
+        if (String(url).startsWith('https://cdn.test/c2c/download?')) {
+          return new Response(ciphertext, { status: 200, headers: { 'content-type': 'application/octet-stream' } });
+        }
+        return net.fetchImpl(url, init);
+      };
+      const res = await pollWeixinUpdatesOnce(service, {
+        fetchImpl,
+        weixinCdnBaseUrl: 'https://cdn.test/c2c',
+        describeWeixinImage: async () => '一张切开的柠檬照片',
+        replyGenerator: async (ctx) => {
+          assert.equal(ctx.imageOnly, false);
+          assert.equal(ctx.imageUnseen, false);
+          assert.equal(ctx.visionText, '一张切开的柠檬照片');
+          assert.equal(ctx.text, '看看这张图');
+          return `看到了：${ctx.visionText}`;
+        },
+      });
+      assert.equal(res.handled, 1);
+      assert.equal(res.results[0].reply, '看到了：一张切开的柠檬照片');
+
+      const rows = await listImChat(home, { platform: 'weixin', peerId: 'owner456@im.wechat' });
+      const userRow = rows.find((r) => r.role === 'user');
+      assert.equal(userRow.text, '看看这张图');
+      assert.equal(userRow.media[0].description, '一张切开的柠檬照片');
     }
   );
 });

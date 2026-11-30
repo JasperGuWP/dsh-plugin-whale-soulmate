@@ -24,7 +24,7 @@ function modelId(m) {
  * happily chose one → the stream finished with zero text blocks, every attempt.
  * Explicit user preference still wins (they may know a route we don't).
  */
-const NON_CHAT = /(tts|asr|audio|omni|realtime|livetranslate|embedding|image|wan2|z-image|qvq|ocr|-vl-|vl-flash|vl-plus|math|s2s|live-translate|gui-plus|deep-research|deep-search)/i;
+const NON_CHAT = /(tts|asr|audio|omni|realtime|livetranslate|embedding|image|wan\d|z-image|video|qvq|ocr|-vl-|vl-flash|vl-plus|math|s2s|live-translate|gui-plus|deep-research|deep-search)/i;
 
 export function isChatModel(m) {
   const id = modelId(m);
@@ -32,6 +32,50 @@ export function isChatModel(m) {
   if (m?.modality && m.modality !== 'text' && m.modality !== 'chat') return false;
   if (Array.isArray(m?.capabilities) && m.capabilities.length && !m.capabilities.includes('chat') && !m.capabilities.includes('text')) return false;
   return !NON_CHAT.test(id);
+}
+
+const IMAGE_INPUT = /image|vision|multimodal|vl\b/i;
+
+/**
+ * Host catalogs spell image support differently (`input: ['text','image']`,
+ * `capabilities`, `modality`). Text-only models reject image blocks at the host
+ * boundary ("Model … does not support image input"), so vision calls must pick one.
+ */
+export function modelSupportsImageInput(m) {
+  const inputs = m?.input ?? m?.modalities?.input ?? m?.modalityInput ?? m?.inputModalities;
+  if (Array.isArray(inputs)) return inputs.some((x) => IMAGE_INPUT.test(str(x)));
+  if (Array.isArray(m?.capabilities)) return m.capabilities.some((x) => IMAGE_INPUT.test(str(x)));
+  return IMAGE_INPUT.test(str(m?.modality ?? m?.type ?? ''));
+}
+
+/**
+ * Pick a chat model that accepts image blocks. `preferredId` wins even when the
+ * catalog can't confirm it (the user may know a route we don't); otherwise the
+ * cheapest catalog entry advertising image input is used.
+ * @returns {{ id: string, label: string, auto: boolean, model: object|null }}
+ */
+export function resolveVisionModel({ models = [], preferredId = '' } = {}) {
+  const want = str(preferredId).trim();
+  if (want) return { id: want, label: want, auto: false, model: null };
+  const capable = rankModelsCheapest(models)
+    .filter(isChatModel)
+    .filter(modelSupportsImageInput)
+    // `auto` is a router, not a stable vision route.
+    .filter((m) => m._pickId !== 'auto');
+  const best = capable[0] || null;
+  if (best) return { id: best._pickId, label: best._pickLabel, auto: true, model: best };
+  // Catalog without `input` metadata: fall back to routes that are known multimodal
+  // and actually exist in the host catalog.
+  const KNOWN_VISION = [
+    'qwen3.8-flash', 'qwen3.8-max', 'deepseek-v4.1-flash-1017',
+    'qwen3.7-flash', 'kimi/kimi-k3', 'MiniMax/MiniMax-M3',
+  ];
+  const ranked = rankModelsCheapest(models).filter(isChatModel);
+  for (const id of KNOWN_VISION) {
+    const hit = ranked.find((m) => m._pickId === id);
+    if (hit) return { id: hit._pickId, label: hit._pickLabel, auto: true, model: hit };
+  }
+  return { id: '', label: '', auto: true, model: null };
 }
 
 function modelLabel(m) {

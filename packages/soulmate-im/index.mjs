@@ -13,9 +13,10 @@
 //   * Every inbound message and every outbound message passes the privacy firewall
 //     (`inspectAndScrub`): a message holding a high-risk secret never enters memory.
 //   * Network is injectable (`options.fetchImpl`) so everything is testable offline.
-import { createHash, createHmac, createPrivateKey, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
+import { createDecipheriv, createHash, createHmac, createPrivateKey, randomBytes, sign as edSign, timingSafeEqual } from 'node:crypto';
+import { join } from 'node:path';
 import { encodeQrDataUrl } from '../soulmate-core/qr-encode.mjs';
-import { atomicWriteJson, loadConfig, loadCredentials, maskKey, saveConfigAuto } from '../soulmate-core/state.mjs';
+import { appendJsonl, atomicWriteJson, loadConfig, loadCredentials, maskKey, saveConfigAuto } from '../soulmate-core/state.mjs';
 import { appendPrivacyAudit, inspectAndScrub } from '../soulmate-core/privacy-firewall.mjs';
 import { getDisplayName } from '../soulmate-core/persona.mjs';
 import { appendImChat, listImChat, recentImBotSend } from '../soulmate-core/im-chat.mjs';
@@ -379,13 +380,153 @@ export async function pollWeixinQrStatus(home, qrcode, options = {}) {
   }
 }
 
-function weixinMessageText(msg) {
+export const WEIXIN_ITEM_TYPES = Object.freeze({ TEXT: 1, IMAGE: 2, VOICE: 3, FILE: 4, VIDEO: 5 });
+export const WEIXIN_DEFAULT_CDN_BASE_URL = 'https://novac2c.cdn.weixin.qq.com/c2c';
+export const WEIXIN_VISION_JOURNAL = 'weixin-vision.jsonl';
+const MAX_VISION_IMAGES = 3;
+
+/**
+ * iLink inbound item_list → text + media + image descriptors.
+ *
+ * WeChat personal-account media is NOT a plain URL: image_item.media holds an
+ * encrypted_query_param (CDN download query) plus an AES key (image_item.aeskey hex
+ * or media.aes_key base64). See the official iLink flow: /c2c/download?encrypted_query_param=…
+ * returns AES-128-ECB(PKCS7) ciphertext. Keys are parsed leniently here so both shapes work.
+ */
+export function parseWeixinMessageContent(msg) {
   const parts = [];
+  const media = [];
+  const images = [];
+  const itemTypes = [];
   for (const item of Array.isArray(msg?.item_list) ? msg.item_list : []) {
-    if (item?.type === 1 && item.text_item?.text) parts.push(str(item.text_item.text));
-    else if (item?.type === 3 && item.voice_item?.text) parts.push(str(item.voice_item.text)); // voice -> server-side transcript
+    const type = Number(item?.type) || 0;
+    itemTypes.push(type);
+    if (type === WEIXIN_ITEM_TYPES.TEXT && item.text_item?.text) {
+      parts.push(str(item.text_item.text));
+    } else if (type === WEIXIN_ITEM_TYPES.VOICE && item.voice_item?.text) {
+      parts.push(str(item.voice_item.text)); // voice -> server-side transcript
+    } else if (type === WEIXIN_ITEM_TYPES.IMAGE) {
+      const imageItem = isObject(item.image_item) ? item.image_item : {};
+      const payload = isObject(imageItem.media) ? imageItem.media : {};
+      images.push({
+        encryptedQueryParam: str(payload.encrypt_query_param).trim(),
+        aesKey: str(imageItem.aeskey || payload.aes_key).trim(),
+        midSize: Number(imageItem.mid_size || 0) || 0,
+        diagnostic: {
+          itemType: type,
+          imageKeys: Object.keys(imageItem).sort(),
+          mediaKeys: Object.keys(payload).sort(),
+        },
+      });
+    } else if (type === WEIXIN_ITEM_TYPES.VIDEO) {
+      media.push({ contentType: 'video/mp4' });
+    } else if (type === WEIXIN_ITEM_TYPES.FILE) {
+      const filename = str(item.file_item?.file_name).trim();
+      parts.push(filename ? `[文件] ${filename}` : '[文件]');
+      media.push({ contentType: 'application/octet-stream', ...(filename ? { filename } : {}) });
+    }
   }
-  return parts.join('\n').trim();
+  return { text: parts.join('\n').trim(), media, images, itemTypes };
+}
+
+/** Back-compat: text-only view of one iLink message. */
+export function weixinMessageText(msg) {
+  return parseWeixinMessageContent(msg).text;
+}
+
+function parseWeixinAesKey(raw) {
+  const value = str(raw).trim();
+  if (!value) return null;
+  if (/^[0-9a-f]{32}$/i.test(value)) return Buffer.from(value, 'hex');
+  const normalized = value + '='.repeat((4 - (value.length % 4)) % 4);
+  let buf;
+  try {
+    buf = Buffer.from(normalized, 'base64');
+  } catch {
+    return null;
+  }
+  if (buf.length === 16) return buf;
+  const ascii = buf.toString('ascii');
+  if (buf.length === 32 && /^[0-9a-f]{32}$/i.test(ascii)) return Buffer.from(ascii, 'hex');
+  return null;
+}
+
+/** Image bytes sniffed from magic numbers (iLink doesn't always send a mime type). */
+export function sniffImageMime(buf) {
+  if (!buf || !buf.length) return 'image/jpeg';
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf.length >= 6 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
+  if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return 'image/jpeg';
+}
+
+/** Download + AES-128-ECB/PKCS7 decrypt one iLink image. */
+export async function downloadWeixinImage(creds, image = {}, options = {}) {
+  const encryptedQueryParam = str(image.encryptedQueryParam).trim();
+  if (!encryptedQueryParam) throw new Error('weixin image missing encrypt_query_param');
+  const fetchImpl = options?.fetchImpl ?? globalThis.fetch;
+  if (typeof fetchImpl !== 'function') throw new Error('[soulmate-im] fetch is not available (pass options.fetchImpl)');
+  const base = trimSlash(options?.weixinCdnBaseUrl ?? creds?.cdnBaseUrl) || WEIXIN_DEFAULT_CDN_BASE_URL;
+  const url = `${base}/download?encrypted_query_param=${encodeURIComponent(encryptedQueryParam)}`;
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 20_000);
+  const res = await fetchImpl(url, { method: 'GET', signal: timeout });
+  if (!res.ok) throw new Error(`weixin cdn download failed: HTTP ${res.status}`);
+  const ciphertext = Buffer.from(await res.arrayBuffer());
+  if (!ciphertext.length) throw new Error('weixin cdn download returned empty body');
+  const key = parseWeixinAesKey(image.aesKey);
+  // No key = plaintext payload; keep it usable instead of failing the whole message.
+  if (!key) return ciphertext;
+  const decipher = createDecipheriv('aes-128-ecb', key, null);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+async function appendWeixinVisionJournal(home, record) {
+  const dir = str(home?.logsDir) || str(home?.rootDir);
+  if (!dir) return;
+  await appendJsonl(join(dir, WEIXIN_VISION_JOURNAL), { at: new Date().toISOString(), ...record }).catch(() => {});
+}
+
+/**
+ * Resolve inbound images into vision descriptions for the reply brain.
+ * Failures are journaled to logs/weixin-vision.jsonl — the next real WeChat image
+ * will show exactly which step broke (download / decrypt / model / empty text).
+ */
+async function describeWeixinImages(home, creds, msg, images, options = {}) {
+  const results = [];
+  if (!images.length) return results;
+  const messageId = str(msg?.message_id ?? msg?.client_id);
+  const senderId = str(msg?.from_user_id);
+  const enabled = options.weixinVisionEnabled !== false;
+  for (const image of images.slice(0, MAX_VISION_IMAGES)) {
+    const base = { messageId, senderId, ...image.diagnostic };
+    if (!enabled) {
+      await appendWeixinVisionJournal(home, { ...base, ok: false, error: 'vision-disabled' });
+      results.push('');
+      continue;
+    }
+    try {
+      if (!image.encryptedQueryParam) throw new Error('missing-encrypt_query_param');
+      if (typeof options.describeWeixinImage !== 'function') throw new Error('no-vision-model');
+      const bytes = await downloadWeixinImage(creds, image, options);
+      const mimeType = sniffImageMime(bytes);
+      const dataUrl = `data:${mimeType};base64,${bytes.toString('base64')}`;
+      const described = await options.describeWeixinImage({
+        dataUrl,
+        mimeType,
+        messageId,
+        senderId,
+        purpose: 'weixin-vision',
+      });
+      const text = clip(str(described).trim(), 160);
+      if (!text) throw new Error('empty-description');
+      await appendWeixinVisionJournal(home, { ...base, ok: true, mimeType, bytes: bytes.length, text });
+      results.push(text);
+    } catch (err) {
+      await appendWeixinVisionJournal(home, { ...base, ok: false, error: errMsg(err) });
+      results.push('');
+    }
+  }
+  return results;
 }
 
 export async function pollWeixinUpdatesOnce(soulmateService, options = {}) {
@@ -422,13 +563,35 @@ export async function pollWeixinUpdatesOnce(soulmateService, options = {}) {
 
   const results = [];
   for (const m of msgs) {
-    const text = weixinMessageText(m);
+    const parsed = parseWeixinMessageContent(m);
     const senderId = str(m.from_user_id);
-    if (!text || !senderId) continue;
+    if (!senderId || (!parsed.text && !parsed.images.length && !parsed.media.length)) continue;
+    // Images: download → decrypt → host vision description. Never let a vision failure
+    // swallow the message; the user still gets answered and the journal says why.
+    const descriptions = await describeWeixinImages(home, creds, m, parsed.images, options);
+    const visionText = descriptions.filter(Boolean).join(' ');
+    const imageMedia = parsed.images.map((_, index) => ({
+      contentType: 'image',
+      ...(descriptions[index] ? { description: descriptions[index] } : {}),
+    }));
+    const media = [...parsed.media, ...imageMedia];
+    const text = parsed.text || (media.length ? (parsed.images.length ? '[图片]' : '[媒体]') : '');
     results.push(
       await handleInboundImMessage(
         soulmateService,
-        { platform: 'weixin', senderId, senderName: senderId, text, contextToken: str(m.context_token), messageId: str(m.message_id ?? m.client_id) },
+        {
+          platform: 'weixin',
+          senderId,
+          senderName: senderId,
+          text,
+          media,
+          visionText,
+          // An image with no caption: answer with what she saw directly instead of
+          // injecting a synthetic 「【微信】[图片]」 nudge into the home session.
+          imageOnly: !parsed.text && parsed.images.length > 0,
+          contextToken: str(m.context_token),
+          messageId: str(m.message_id ?? m.client_id),
+        },
         options
       )
     );
@@ -1105,10 +1268,23 @@ export async function handleInboundImMessage(soulmateService, event = {}, option
   if (!platform) return { ok: false, error: `unknown platform "${event.platform}"` };
   const home = soulmateService.home;
   const senderId = str(event.senderId).trim();
-  const text = clip(str(event.text).trim(), MAX_INBOUND_CHARS);
+  // Image-only / media-only messages must still reach her: fall back to a placeholder
+  // instead of dropping the whole turn (WeChat iLink sends images with no text part).
+  const media = Array.isArray(event.media)
+    ? event.media
+      .filter((m) => m && typeof m === 'object' && (str(m.contentType) || str(m.url)))
+      .slice(0, 9)
+    : [];
+  const text = clip(str(event.text).trim(), MAX_INBOUND_CHARS)
+    || (media.length ? (media.some((m) => /^image/i.test(str(m.contentType))) ? '[图片]' : '[媒体]') : '');
+  const visionText = clip(str(event.visionText).trim(), 600);
+  const imageOnly = Boolean(event.imageOnly) && media.some((m) => /^image/i.test(str(m.contentType)));
+  // Image present but no description: the reply model MUST NOT invent what's in it.
+  const imageUnseen = media.some((m) => /^image/i.test(str(m.contentType)))
+    && !visionText;
   if (!senderId) return { ok: false, error: 'senderId is required' };
   if (!text) return { ok: true, ignored: true, reason: 'empty' };
-  const ev = { ...event, platform, senderId, text, groupId: str(event.groupId) };
+  const ev = { ...event, platform, senderId, text, media, visionText, imageUnseen, imageOnly, groupId: str(event.groupId) };
   const dispatchEnabled = options.dispatchReply !== false;
 
   const [conf, creds] = await Promise.all([loadConfig(home), loadPlatformCreds(home, platform)]);
@@ -1151,7 +1327,11 @@ export async function handleInboundImMessage(soulmateService, event = {}, option
   const label = clip(str(ev.senderName).trim() || senderId, 24);
   const factId = `f_im_${platform}_${createHash('sha1').update(`${senderId}|${ev.groupId}`).digest('hex').slice(0, 12)}`;
   const lines = digests.get(factId) ?? [];
-  lines.push(`${label}${ev.groupId ? '（群）' : ''}：${clip(checked.scrubbedText.replace(/\s+/g, ' '), 200)}`);
+  const digestLine = clip(
+    `${checked.scrubbedText.replace(/\s+/g, ' ')}${visionText ? `（图片：${visionText}）` : ''}`,
+    200
+  );
+  lines.push(`${label}${ev.groupId ? '（群）' : ''}：${digestLine}`);
   while (lines.length > DIGEST_LINES) lines.shift();
   digests.set(factId, lines);
   if (digests.size > 200) digests.delete(digests.keys().next().value);
@@ -1175,33 +1355,45 @@ export async function handleInboundImMessage(soulmateService, event = {}, option
     groupId: str(ev.groupId),
     role: 'user',
     text: checked.scrubbedText,
+    ...(media.length ? { media } : {}),
     messageId: str(ev.messageId),
   }).catch(() => null);
   const userAtMs = Date.parse(userLogged?.entry?.at || '') || Date.now();
 
   // 6. in-character reply
   const persona = { ...(conf.persona ?? {}), name: getDisplayName(conf.persona) };
-  const reply = clip(
-    await generateReply({
-      event: ev,
-      text,
-      persona,
-      state,
-      mood: state.mood,
-      memories,
-      trusted,
-      platform,
-      // Speaker identity: in a group she must know whether 主人 or a 群友 is talking.
-      speaker: {
-        isGroup,
-        isOwner,
-        name: str(ev.senderName).trim(),
-        label: isOwner ? '主人' : isGroup ? '群友' : '对方',
-        groupId: str(ev.groupId),
-      },
-    }, options),
-    1800
-  );
+  // Image-only turn: the description IS the answer. This avoids a second visible
+  // 「【微信】[图片]」 home-session nudge and the conversational detour it caused.
+  const reply = imageOnly
+    ? clip(
+      visionText
+      || `${str(persona.callUser) || '你'}，这张图我这次没看清，你直接说图里是什么？`,
+      1800
+    )
+    : clip(
+      await generateReply({
+        event: ev,
+        text,
+        visionText,
+        imageUnseen,
+        imageOnly,
+        persona,
+        state,
+        mood: state.mood,
+        memories,
+        trusted,
+        platform,
+        // Speaker identity: in a group she must know whether 主人 or a 群友 is talking.
+        speaker: {
+          isGroup,
+          isOwner,
+          name: str(ev.senderName).trim(),
+          label: isOwner ? '主人' : isGroup ? '群友' : '对方',
+          groupId: str(ev.groupId),
+        },
+      }, options),
+      1800
+    );
 
   // If the home-session model already called soulmate_im_send during generateReply,
   // a bot line appears AFTER our user line — skip second dispatch/log (avoids 你夹在两段回复中间).

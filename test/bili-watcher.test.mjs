@@ -390,6 +390,8 @@ test('default config: bili extension defaults are wired in state.mjs (share OFF 
     imProactiveWakeup: true,
     imProactiveActivePush: true,
     qqVisionEnabled: true,
+    weixinVisionEnabled: true,
+    imVisionModel: '',
     imOwnerWeixin: '',
     imOwnerQq: '',
     imOwnerFeishu: '',

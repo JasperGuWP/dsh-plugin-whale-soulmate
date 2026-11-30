@@ -119,6 +119,7 @@ export const CONFIG_PATCH_KEYS = {
     biliFfmpegPath: 'string',
     biliVisionSummary: 'boolean',
     biliVisionModel: 'string',
+    imVisionModel: 'string',
     biliAsrEndpoint: 'string',
     biliAsrEnabled: 'boolean',
     biliAsrAlways: 'boolean',

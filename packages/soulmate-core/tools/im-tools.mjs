@@ -5,7 +5,7 @@
 import { IM_MANAGE_ACTIONS, IM_PLATFORMS, manageIm, sendImMessage, startWeixinPollLoop } from '../../soulmate-im/index.mjs';
 import { deliverViaPrompt } from '../chat-home.mjs';
 import { composeImPersonaPrompt, extractImReplyText } from '../im-reply.mjs';
-import { resolveLlmModel } from '../llm-model-pick.mjs';
+import { resolveLlmModel, resolveVisionModel } from '../llm-model-pick.mjs';
 import { str } from '../small-utils.mjs';
 import { extractLatestAssistantUsage, waitForSessionUsage } from '../usage.mjs';
 
@@ -155,11 +155,56 @@ export function imTools({
     return undefined;
   }
 
+  /** Lazy host vision bridge for WeChat inbound images (data: URL — already decrypted). */
+  let cachedWeixinVision = null;
+  async function describeWeixinImage({ dataUrl, purpose = 'weixin-vision' } = {}) {
+    const url = str(dataUrl).trim();
+    if (!url) throw new Error('empty-image');
+    const controller = typeof ctx.get === 'function' ? ctx.get('sessionController') : ctx.sessionController;
+    if (typeof cachedWeixinVision !== 'function') {
+      // The host default model is often text-only (qwen4-max) and rejects image
+      // blocks ("does not support image input"). Pick an image-capable catalog model
+      // unless the user pinned one via extensions.imVisionModel / biliVisionModel.
+      let visionModelId = str(cfg.extensions?.imVisionModel || cfg.extensions?.biliVisionModel).trim();
+      if (!visionModelId && typeof listHostModels === 'function') {
+        try {
+          const models = await listHostModels();
+          visionModelId = resolveVisionModel({ models }).id;
+        } catch { /* auto-pick best-effort */ }
+      }
+      const { createHostVisionSummarize } = await import('../../soulmate-bili/host-vision.mjs');
+      cachedWeixinVision = createHostVisionSummarize({
+        controller,
+        chatHome,
+        fetchImpl: cfg.imFetch || cfg.fetch,
+        model: visionModelId,
+        soulmateRoot: home.rootDir,
+        warn,
+      });
+    }
+    if (typeof cachedWeixinVision !== 'function') throw new Error('no-vision-model');
+    // A hanging vision turn must not wedge the WeChat long-poll loop.
+    const out = await Promise.race([
+      cachedWeixinVision({
+        prompt: '用一两句自然口语说出这张微信图片里最值得说的内容（谁/什么/关键文字/场景），像跟朋友随口讲，不要逐条念界面元素，不要猜对方意图，不超过 80 字。',
+        images: [{ url }],
+        purpose,
+      }),
+      new Promise((_, reject) => {
+        const timer = setTimeout(() => reject(new Error('vision-timeout')), 60_000);
+        timer.unref?.();
+      }),
+    ]);
+    return str(out?.text);
+  }
+
   const imNet = () => ({
     ...(cfg.imFetch ? { fetchImpl: cfg.imFetch } : {}),
     replyGenerator: meteredImGenerator(cfg.imReplyGenerator || builtInPersonaReply),
     ...(cfg.imMemoryVisibility ? { memoryVisibility: cfg.imMemoryVisibility } : {}),
     sessionController: imSessionController(),
+    weixinVisionEnabled: cfg.extensions?.weixinVisionEnabled !== false,
+    describeWeixinImage,
   });
 
   /** Wrap the host controller so IM-authored replies are metered too (still user-initiated). */

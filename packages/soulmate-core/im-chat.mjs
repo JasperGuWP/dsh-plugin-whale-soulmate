@@ -40,6 +40,7 @@ export function normalizeImChatEntry(raw = {}) {
           ...(str(m.filename) ? { filename: str(m.filename) } : {}),
           ...(str(m.voiceWavUrl) ? { voiceWavUrl: str(m.voiceWavUrl) } : {}),
           ...(str(m.asrText) ? { asrText: str(m.asrText) } : {}),
+          ...(str(m.description) ? { description: str(m.description) } : {}),
         }))
         .slice(0, 9)
       : [],
