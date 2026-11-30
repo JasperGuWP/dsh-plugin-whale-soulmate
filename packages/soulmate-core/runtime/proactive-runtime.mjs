@@ -489,6 +489,9 @@ export function createProactiveRuntime({
           tz,
           at,
           plan,
+          // Gate said silent (quota/active/quiet): keep the angle for IM proactive,
+          // but never paint an undelivered draft into the DSH session.
+          allowHostSpeak: plan.speak === true,
           surfResult: autoSurf?.ran
             ? { ran: true, picked: autoSurf.picked ?? 0, videos: autoSurf.surfVideos ?? [] }
             : null,

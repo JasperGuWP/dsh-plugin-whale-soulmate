@@ -2,11 +2,12 @@
 // Mock ctx / inject pattern mirrors test/proactive-wiring.test.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, readdir } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, readdir, appendFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { apply } from '../index.js';
 import { saveConfigAuto } from '../packages/soulmate-core/state.mjs';
+import { makeIntentEvent } from '../packages/soulmate-core/intent.mjs';
 
 function createMockCtx(dir) {
   const disposers = [];
@@ -198,6 +199,54 @@ test('intent wiring: speak verdict delivers via event tier and consumes the even
     assert.ok(ledgerRaw.includes('"status":"consumed"'));
     const decisionsRaw = await readFile(join(mockCtx.soulmate.home.logsDir, 'intent-decisions.jsonl'), 'utf8');
     assert.ok(decisionsRaw.includes('"action":"speak"'));
+    dispose();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('intent wiring: gate-silent tick keeps the angle but paints no unsent host draft', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sm-intent-muted-'));
+  try {
+    const { mockCtx, dispose } = createMockCtx(dir);
+    apply(mockCtx, {
+      listLlmModels: async () => [{ id: 'cheap-flash', pricing: { input: 1 } }],
+      llmOneShot: async ({ prompt }) => {
+        const id = (prompt.match(/\[(ev-[a-z0-9-]+)\]/) || [])[1] || '';
+        return {
+          text: `{"action":"speak","eventId":"${id}","angle":"标题吹得挺大，我扒完就一句结论","reason":"想跟他聊聊","steps":1}`,
+          usage: { totalTokens: 400 },
+        };
+      },
+    });
+    await mockCtx.soulmate.ready;
+    const home = mockCtx.soulmate.home;
+    await saveConfigAuto(home, {
+      // Daily quota 0 → the schedule gate must stay silent, even though an opportunity exists.
+      proactive: { intentEnabled: true, maxPerDay: 0, dreamLlmEnabled: false, distillLlmEnabled: false, dailyDiary: false },
+      extensions: { biliAutoSurfEnabled: false },
+    });
+    const seed = makeIntentEvent('video-found', {
+      nowMs: AT,
+      key: 'video:seeded',
+      salience: 0.6,
+      payload: { title: '测试视频', worthScore: 5, bvid: 'BVX' },
+    });
+    await mkdir(home.logsDir, { recursive: true });
+    await appendFile(join(home.logsDir, 'intent-events.jsonl'), `${JSON.stringify(seed)}\n`, 'utf8');
+
+    const res = await mockCtx.soulmate.runProactiveTick(AT);
+    assert.equal(res.plan.speak, false, JSON.stringify(res.plan));
+    assert.equal(res.plan.reason, 'daily-quota');
+    assert.equal(res.intent.ran, true, JSON.stringify(res.intent));
+    assert.equal(res.intent.action, 'speak');
+    assert.equal(res.intent.via, 'muted', 'gate-silent intent must not deliver into DSH');
+    assert.equal(res.intent.blocked, true);
+
+    const decision = JSON.parse((await readFile(join(home.logsDir, 'intent-decisions.jsonl'), 'utf8')).trim().split('\n').pop());
+    assert.equal(decision.delivered, 'muted');
+    const ledger = (await readFile(join(home.logsDir, 'intent-events.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+    assert.ok(!ledger.some((r) => r.id === seed.id && r.status === 'consumed'), 'event stays pending for the next gate');
     dispose();
   } finally {
     await rm(dir, { recursive: true, force: true });

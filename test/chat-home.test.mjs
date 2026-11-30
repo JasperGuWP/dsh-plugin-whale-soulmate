@@ -142,6 +142,11 @@ test('chatHome: wake prompts stay short and kind-specific', () => {
   assert.doesNotMatch(stripWakeBubbleMark(boot), /系统·开机问候/);
   assert.match(stripWakeBubbleMark(buildWakeVisibleNotice('boot', { callUser: '阿米', name: '小鲸' })), /小鲸/);
   assert.match(stripWakeBubbleMark(buildWakeVisibleNotice('boot', { callUser: '阿米' })), /soulmate/);
+  // A bare hint must be attributed to her own impulse, never read as the user's words.
+  const hintNotice = stripWakeBubbleMark(buildWakeVisibleNotice('intent-speak', { callUser: '阿米', hint: '标题吹得挺大' }));
+  assert.match(hintNotice, /这是你自己刚冒出的念头/);
+  assert.match(hintNotice, /不是阿米说的话/);
+  assert.match(hintNotice, /标题吹得挺大/);
   assert.match(buildPetSay('boot', { callUser: '阿米' }), /阿米/);
   assert.doesNotMatch(buildPetSay('boot', { callUser: '阿米', preset: 'cool-senpai' }), /醒了～/);
   assert.match(buildPetSay('boot', { callUser: '阿米', preset: 'cool-senpai' }), /别指望太热情/);

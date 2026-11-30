@@ -368,7 +368,11 @@ export function buildWakeVisibleNotice(kind, options = {}) {
   } else if (kind === 'handoff-seed') {
     body = `${name}换了个窗，继续陪${callUser}`;
   } else if (hint) {
-    body = hint.length > 40 ? `${hint.slice(0, 40)}…` : hint;
+    // The model sees this user-role bubble, so a bare hint reads as something HE said.
+    // Attribute it to her own impulse — otherwise she answers her own thought as if
+    // the user had echoed her (0.2.225 real-host incident, 19:36).
+    const clue = hint.length > 40 ? `${hint.slice(0, 40)}…` : hint;
+    body = `（这是你自己刚冒出的念头，不是${callUser}说的话）${clue}`;
   } else {
     body = `${name}想跟${callUser}说两句`;
   }

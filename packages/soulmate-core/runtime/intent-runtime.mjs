@@ -122,7 +122,7 @@ export function createIntentRuntime({ home, warn, pushEvent, usage, chatHome, ex
    * One intent pass. Returns a machine-readable summary for the tick result and the audit log.
    * `surfResult` optionally carries this tick's auto-surf picks (video-found opportunities).
    */
-  async function runIntentIfDue({ conf, cfg, tz, at, plan, surfResult }) {
+  async function runIntentIfDue({ conf, cfg, tz, at, plan, surfResult, allowHostSpeak = true }) {
     const disabled = (reason) => ({ ok: true, ran: false, reason });
     if (cfg.intentEnabled !== true) return disabled('disabled');
 
@@ -253,6 +253,28 @@ export function createIntentRuntime({ home, warn, pushEvent, usage, chatHome, ex
       await appendJsonl(decisionLogPath, decisionRow).catch((err) => warn('intent decision append failed', err));
       pushEvent('intent', { action: verdict.action, reason: verdict.reason, eventKind: event?.kind ?? '' });
       return { ok: true, ran: true, action: verdict.action, reason: verdict.reason, angle: verdict.angle, eventKind: event?.kind ?? '' };
+    }
+
+    // The schedule gate said "don't speak" (daily quota, user active, quiet hours).
+    // Keep the angle for the IM proactive lane, but do NOT paint an unsent draft into
+    // the DSH session — it looks like she messaged the user when nothing was delivered.
+    if (allowHostSpeak === false) {
+      decisionRow.delivered = 'muted';
+      decisionRow.reason = verdict.reason ? `${verdict.reason}（gate-muted）` : 'gate-muted';
+      if (event) toAppend.push({ ...event, attempts: (Number(event.attempts) || 0) + 1 });
+      await persistRows(toAppend);
+      await appendJsonl(decisionLogPath, decisionRow).catch((err) => warn('intent decision append failed', err));
+      pushEvent('intent', { action: verdict.action, reason: 'gate-muted', eventKind: event?.kind ?? '' });
+      return {
+        ok: true,
+        ran: true,
+        action: verdict.action,
+        reason: 'gate-muted',
+        angle: verdict.angle,
+        eventKind: event?.kind ?? '',
+        via: 'muted',
+        blocked: true,
+      };
     }
 
     const hint = verdict.angle || verdict.reason;
