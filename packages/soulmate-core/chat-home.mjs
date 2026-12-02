@@ -21,6 +21,8 @@ export const DEFAULT_CHAT_HOME = Object.freeze({
   /** Store the verbatim conversation as a transcript star, not just its summary. */
   storeTranscripts: true,
   knownSessionIds: Object.freeze([]),
+  /** DSH agent preset for new windows: "创造模式" (cordis) by default. */
+  agentPreset: 'cordis',
 });
 
 const str = (v) => (v == null ? '' : String(v));
@@ -55,6 +57,7 @@ export function normalizeChatHome(raw = {}) {
       }
       return out;
     })(),
+    agentPreset: str(src.agentPreset).trim() || DEFAULT_CHAT_HOME.agentPreset,
   };
 }
 
@@ -495,7 +498,7 @@ export function composeHandoffSummary(snippets = [], options = {}) {
 }
 
 /**
- * Ensure an active dedicated session; rotate when full.
+ * Ensure an active dedicated session; rotate when full, archived, or deleted.
  *
  * @param {object} args
  * @param {object} args.chatHome          current config.chatHome
@@ -505,6 +508,7 @@ export function composeHandoffSummary(snippets = [], options = {}) {
  * @param {boolean} [args.seedAfterRotate]  enqueue handoff-seed wake after rotate
  * @param {boolean} [args.forceRotate]
  * @param {boolean} [args.rotateIfFull=true]  when false, reuse active even if full (IM drafts must not spill「大海 · N」)
+ * @param {(sessionId: string) => boolean} [args.isArchived]  host workspaceRegistry archive check; archived always rotates
  * @returns {Promise<{ok:boolean, sessionId:string, chatHome:object, rotated:boolean, measure?:object, delivery?:object}>}
  */
 export async function ensureChatHomeSession(args = {}) {
@@ -575,14 +579,36 @@ export async function ensureChatHomeSession(args = {}) {
     }
   };
 
-  // Existing active: check fullness.
+  // Existing active: check archive/fullness.
   if (homeCfg.activeSessionId) {
+    const archived = typeof args.isArchived === 'function' && args.isArchived(homeCfg.activeSessionId);
     const measure = await measureOf(homeCfg.activeSessionId);
+
+    // Shared handoff distill + seed for every "this window can't continue" case
+    // (deleted / archived / full / persona-change) so memory always carries forward.
+    const handoff = async (reason) => {
+      const summary = composeHandoffSummary(measure.snippets, { callUser });
+      if (typeof args.onHandoff === 'function') {
+        await args.onHandoff(summary, { fromSessionId: homeCfg.activeSessionId, measure, reason });
+      }
+      return summary;
+    };
+    const seedNew = async (sessionId, summary) => {
+      if (homeCfg.handoffSeed === false || args.seedAfterRotate === false) return null;
+      return deliverViaPrompt(controller, {
+        sessionId,
+        kind: 'handoff-seed',
+        visibleText: buildWakeVisibleNotice('handoff-seed', { callUser, hint: summary.slice(0, 80) }),
+      });
+    };
+
     // Only recreate when the host says the session is gone. Transient boot races
     // ("corrupt" / validation / timeout) used to open「大海 · N」on every restart.
     if (measure.missing) {
+      const summary = await handoff('deleted');
       const { sessionId, title } = await createNamed(homeCfg.nextIndex);
       homeCfg = applyAdopt({ ...homeCfg, activeSessionId: '' }, sessionId);
+      const seedDelivery = await seedNew(sessionId, summary);
       return {
         ok: true,
         sessionId,
@@ -591,6 +617,30 @@ export async function ensureChatHomeSession(args = {}) {
         rotated: false,
         measure,
         recreated: true,
+        handoffSummary: summary,
+        seedDelivery,
+      };
+    }
+    // The user archived this window in DSH: the host's ArchivedSessionGate rejects
+    // every model step on it, so it can never answer again even though its history
+    // still reads back fine. Rotate regardless of rotateIfFull (unlike a merely-full
+    // window, an archived one is unusable, not just crowded) and carry the transcript
+    // forward so the new window isn't a blank slate.
+    if (archived) {
+      const summary = await handoff('archived');
+      const { sessionId, title } = await createNamed(homeCfg.nextIndex);
+      homeCfg = applyRotate(homeCfg, sessionId);
+      const seedDelivery = await seedNew(sessionId, summary);
+      return {
+        ok: true,
+        sessionId,
+        title,
+        chatHome: homeCfg,
+        rotated: true,
+        measure,
+        archived: true,
+        handoffSummary: summary,
+        seedDelivery,
       };
     }
     if (!measure.ok) {
@@ -629,25 +679,10 @@ export async function ensureChatHomeSession(args = {}) {
     }
 
     // Full (or forced persona-change rotate) → handoff distill, then new window.
-    const summary = composeHandoffSummary(measure.snippets, { callUser });
-    if (typeof args.onHandoff === 'function') {
-      await args.onHandoff(summary, {
-        fromSessionId: homeCfg.activeSessionId,
-        measure,
-        reason: fullness.full ? fullness.reason : 'persona-change',
-      });
-    }
+    const summary = await handoff(fullness.full ? fullness.reason : 'persona-change');
     const { sessionId, title } = await createNamed(homeCfg.nextIndex);
     homeCfg = applyRotate(homeCfg, sessionId);
-
-    let seedDelivery = null;
-    if (homeCfg.handoffSeed !== false && args.seedAfterRotate !== false) {
-      seedDelivery = await deliverViaPrompt(controller, {
-        sessionId,
-        kind: 'handoff-seed',
-        visibleText: buildWakeVisibleNotice('handoff-seed', { callUser, hint: summary.slice(0, 80) }),
-      });
-    }
+    const seedDelivery = await seedNew(sessionId, summary);
 
     return {
       ok: true,

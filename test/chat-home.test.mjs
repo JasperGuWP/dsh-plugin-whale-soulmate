@@ -356,6 +356,98 @@ test('chatHome: unreadable active session is kept (no new「· N」window)', asy
   assert.equal(created.length, 0, 'must not create a replacement window');
 });
 
+test('chatHome: archived active session rotates with handoff even when rotateIfFull is false (IM)', async () => {
+  const created = [];
+  const prompts = [];
+  const controller = {
+    async create() {
+      const id = `sess-${created.length + 1}`;
+      created.push(id);
+      return { sessionId: id };
+    },
+    async rename({ title }) { return { title }; },
+    async prompt(req) { prompts.push(req); return { accepted: true }; },
+    async events({ address }) {
+      if (address.sessionId === 'archived-old') {
+        // History still reads back fine (archive only blocks model steps, not reads).
+        return {
+          records: [
+            { type: 'event', event: { type: 'user/message', data: { content: [{ type: 'text', text: '在忙吗' }] } } },
+            { type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '在呢' }] } } } },
+          ],
+          hasMore: false,
+        };
+      }
+      return { records: [], hasMore: false };
+    },
+  };
+  const handoffs = [];
+  const res = await ensureChatHomeSession({
+    chatHome: { activeSessionId: 'archived-old', nextIndex: 2, titlePrefix: '小鲸', maxTurns: 500 },
+    controller,
+    persona: { name: '小鲸', callUser: '阿米' },
+    onHandoff: async (summary, meta) => { handoffs.push({ summary, meta }); },
+    isArchived: (id) => id === 'archived-old',
+    rotateIfFull: false, // IM-style: would normally reuse a merely-full window
+    seedAfterRotate: true,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.archived, true);
+  assert.equal(res.rotated, true, 'archived must rotate even though rotateIfFull is false');
+  assert.equal(res.sessionId, 'sess-1');
+  assert.notEqual(res.sessionId, 'archived-old');
+  assert.deepEqual(res.chatHome.archiveSessionIds, ['archived-old']);
+  assert.equal(handoffs.length, 1);
+  assert.equal(handoffs[0].meta.reason, 'archived');
+  assert.match(handoffs[0].summary, /在忙吗|在呢/);
+  assert.equal(prompts.length, 1, 'new window is seeded with the handoff summary');
+});
+
+test('chatHome: deleted (not-found) active session recreates and still seeds a handoff', async () => {
+  const created = [];
+  const prompts = [];
+  const controller = {
+    async create() {
+      const id = `sess-${created.length + 1}`;
+      created.push(id);
+      return { sessionId: id };
+    },
+    async rename({ title }) { return { title }; },
+    async prompt(req) { prompts.push(req); return { accepted: true }; },
+    async events() { throw new Error('session "gone-old" not found'); },
+  };
+  const handoffs = [];
+  const res = await ensureChatHomeSession({
+    chatHome: { activeSessionId: 'gone-old', nextIndex: 2, titlePrefix: '小鲸' },
+    controller,
+    persona: { name: '小鲸', callUser: '阿米' },
+    onHandoff: async (summary, meta) => { handoffs.push({ summary, meta }); },
+    seedAfterRotate: true,
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.recreated, true);
+  assert.equal(res.sessionId, 'sess-1');
+  assert.equal(handoffs.length, 1);
+  assert.equal(handoffs[0].meta.reason, 'deleted');
+  assert.equal(prompts.length, 1, 'even a deleted window seeds the replacement with persona/memory continuity');
+});
+
+test('chatHome: createRequest passes agentPreset through to controller.create', async () => {
+  const createReqs = [];
+  const controller = {
+    async create(req) { createReqs.push(req); return { sessionId: 'sess-1' }; },
+    async rename({ title }) { return { title }; },
+  };
+  await ensureChatHomeSession({
+    chatHome: { nextIndex: 1 },
+    controller,
+    resolveCreateRequest: async () => ({ workspaceId: 'ws-1', agentPreset: 'cordis' }),
+  });
+  assert.equal(createReqs.length, 1);
+  assert.equal(createReqs[0].agentPreset, 'cordis');
+  assert.equal(createReqs[0].workspaceId, 'ws-1');
+});
+
 function createMockCtx(dir, { sessionController } = {}) {
   const disposers = [];
   const routes = new Map();

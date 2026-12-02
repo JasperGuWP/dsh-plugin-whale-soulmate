@@ -46,6 +46,7 @@ export function createChatHomeRuntime({ home, ctx, sessionController, promptEngi
     resolveChatHomeCreateRequest,
     attachSessionsToChatHome,
     runHandoffDistill,
+    isSessionArchived,
   } = createChatHomeWorkspace({ home, ctx, pushEvent, warn });
 
   /** Persist chatHome patch after ensure/rotate. */
@@ -71,6 +72,7 @@ export function createChatHomeRuntime({ home, ctx, sessionController, promptEngi
       persona: conf.persona,
       resolveCreateRequest: resolveChatHomeCreateRequest,
       onHandoff: runHandoffDistill,
+      isArchived: isSessionArchived,
       seedAfterRotate: options.seedAfterRotate !== false && conf.chatHome?.handoffSeed !== false,
       forceRotate: options.forceRotate === true,
       // Default true (boot / proactive may rotate). IM drafts pass false.

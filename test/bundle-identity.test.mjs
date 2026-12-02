@@ -70,7 +70,7 @@ test('bundle identity: the QQ server wrapper delegates to the official node half
   assert.match(code, /import \{ apply as applyOfficial \} from '@tencent-connect\/dsh-qqbot'/);
   assert.match(code, /export \{ name, inject, Config \} from '@tencent-connect\/dsh-qqbot'/);
   assert.match(code, /installQqModelSync\(ctx\)/);
-  assert.match(code, /await applyOfficial\(ctx, config\)/);
+  assert.match(code, /await applyOfficial\(ctx, \{ \.\.\.config, preset: config\?\.preset \|\| 'cordis' \}\)/);
   assert.doesNotMatch(code, /dsh-qqbot\/client/);
 });
 

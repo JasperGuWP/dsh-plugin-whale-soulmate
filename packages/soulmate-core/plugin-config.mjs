@@ -98,6 +98,7 @@ export const CONFIG_PATCH_KEYS = {
     rotateOnPersonaChange: 'boolean',
     autoMemory: 'boolean',
     storeTranscripts: 'boolean',
+    agentPreset: 'string',
   },
   extensions: {
     biliEnabled: 'boolean',

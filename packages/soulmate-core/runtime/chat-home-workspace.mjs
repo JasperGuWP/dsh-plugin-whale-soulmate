@@ -42,6 +42,25 @@ export function createChatHomeWorkspace({ home, ctx, pushEvent, warn }) {
   };
 
   /**
+   * Host-side archive check (DSH sidebar "归档"). An archived session's history still
+   * reads back fine, but the host's ArchivedSessionGate rejects every model step on
+   * it — so `controller.prompt` accepts the message and nothing ever answers. This is
+   * distinct from soulmate's own `chatHome.archiveSessionIds` bookkeeping of retired
+   * windows; only the host registry knows what the user actually archived in the UI.
+   */
+  const isSessionArchived = (sessionId) => {
+    const id = str(sessionId).trim();
+    if (!id) return false;
+    try {
+      const reg = workspaceRegistry();
+      const list = reg?.archivedSessionIds;
+      return Array.isArray(list) && list.includes(id);
+    } catch {
+      return false;
+    }
+  };
+
+  /**
    * Find or create the durable「{人设名}消息」workspace rooted at plugin-sessions.
    * Never falls back to an unrelated project workspace (that spilled sessions into「未分组」
    * or into「agent」/「AIProjects」).
@@ -144,17 +163,26 @@ export function createChatHomeWorkspace({ home, ctx, pushEvent, warn }) {
   };
 
   /**
-   * Create-request for sessionController.create: always the dedicated workspace.
-   * Empty object means "no workspace yet" — never point at an unrelated project folder.
+   * Create-request for sessionController.create: always the dedicated workspace,
+   * always DSH's "创造模式" (agentPreset: 'cordis') so a new companion window can use
+   * the full tool/plugin-building preset instead of the host's plain default.
+   * Empty workspaceId means "no workspace yet" — never point at an unrelated project folder.
    */
   const resolveChatHomeCreateRequest = async () => {
+    let workspaceId;
     try {
       const ensured = await ensureChatHomeWorkspace();
-      if (ensured?.workspaceId) return { workspaceId: ensured.workspaceId };
+      if (ensured?.workspaceId) workspaceId = ensured.workspaceId;
     } catch (err) {
       logWarn('chat-home resolve create request failed', err);
     }
-    return {};
+    let agentPreset = 'cordis';
+    try {
+      const conf = await loadConfig(home);
+      const configured = str(conf.chatHome?.agentPreset).trim();
+      if (configured) agentPreset = configured;
+    } catch { /* default cordis */ }
+    return { ...(workspaceId ? { workspaceId } : {}), agentPreset };
   };
 
   /**
@@ -212,5 +240,6 @@ export function createChatHomeWorkspace({ home, ctx, pushEvent, warn }) {
     attachSessionsToChatHome,
     resolveChatHomeCreateRequest,
     runHandoffDistill,
+    isSessionArchived,
   };
 }

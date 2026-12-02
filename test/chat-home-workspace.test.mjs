@@ -56,6 +56,7 @@ test('chat-home workspace: creates「人设名消息」and attaches known sessio
 
     const createReq = await resolveChatHomeCreateRequest();
     assert.equal(createReq.workspaceId, ensured.workspaceId);
+    assert.equal(createReq.agentPreset, 'cordis');
 
     const res = await attachSessionsToChatHome(['s-1', 's-2', 's-1']);
     assert.deepEqual(res.attached.sort(), ['s-1', 's-2']);
@@ -95,7 +96,7 @@ test('chat-home workspace: never falls back to an unrelated project workspace', 
       pushEvent: () => {},
     });
     assert.equal(await ensureChatHomeWorkspace(), null);
-    assert.deepEqual(await resolveChatHomeCreateRequest(), {});
+    assert.deepEqual(await resolveChatHomeCreateRequest(), { agentPreset: 'cordis' });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -127,6 +128,50 @@ test('chat-home workspace: renames legacy「插件消息」and attaches into it'
     assert.deepEqual(res.attached, ['s-old']);
     assert.equal(reg.list()[0].title, '大海消息');
     assert.ok(titles.includes('大海消息'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('chat-home workspace: agentPreset defaults to 创造模式 (cordis), overridable via config', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sm-ws-preset-'));
+  try {
+    const home = resolveSoulmateHome(dir);
+    await saveConfigAuto(home, { persona: { name: '大海' } });
+    const reg = mockRegistry([]);
+    const { resolveChatHomeCreateRequest } = createChatHomeWorkspace({
+      home,
+      ctx: { get: (k) => (k === 'workspaceRegistry' ? reg : undefined) },
+      pushEvent: () => {},
+    });
+    assert.equal((await resolveChatHomeCreateRequest()).agentPreset, 'cordis');
+
+    await saveConfigAuto(home, { chatHome: { agentPreset: 'standard' } });
+    assert.equal((await resolveChatHomeCreateRequest()).agentPreset, 'standard');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('chat-home workspace: isSessionArchived reads the host workspaceRegistry, not soulmate bookkeeping', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sm-ws-archived-'));
+  try {
+    const home = resolveSoulmateHome(dir);
+    const reg = { ...mockRegistry([]), archivedSessionIds: ['sess-archived'] };
+    const { isSessionArchived } = createChatHomeWorkspace({
+      home,
+      ctx: { get: (k) => (k === 'workspaceRegistry' ? reg : undefined) },
+      pushEvent: () => {},
+    });
+    assert.equal(isSessionArchived('sess-archived'), true);
+    assert.equal(isSessionArchived('sess-active'), false);
+    assert.equal(isSessionArchived(''), false);
+
+    // No registry at all → degrade to false, never throw.
+    const { isSessionArchived: noReg } = createChatHomeWorkspace({
+      home, ctx: { get: () => undefined }, pushEvent: () => {},
+    });
+    assert.equal(noReg('sess-archived'), false);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -90,6 +90,9 @@ export const DEFAULT_CONFIG = Object.freeze({
     nextIndex: 1,
     autoMemory: true,
     knownSessionIds: [],
+    // DSH agent preset for every new companion window: "创造模式" (cordis) by default,
+    // so the persona has the full tool/plugin-building preset instead of plain chat.
+    agentPreset: 'cordis',
   },
   // Proactive opening gate (packages/soulmate-core/proactive.mjs). Fully local: this block
   // only decides *whether she may speak first*, never whether anything leaves the machine.

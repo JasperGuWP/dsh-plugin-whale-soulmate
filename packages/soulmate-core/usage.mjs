@@ -361,7 +361,14 @@ export function isToastWorthyReply(text, opts = {}) {
   for (const raw of rejects) {
     const rr = String(raw || '').replace(/\s+/g, ' ').trim();
     if (!rr) continue;
-    if (t === rr || t.includes(rr) || rr.includes(t)) return false;
+    // Echo rejection: the session repeating the user line / wake notice verbatim (or a
+    // fragment of it) is a fake reply. But a GENUINE answer that merely *quotes* the user
+    // inside a longer sentence is not an echo — dropping it made the home-session reply
+    // get discarded and a different one-shot fallback reach WeChat (0.2.227 incident:
+    // DSH showed the good answer, WeChat got a snarky one-shot). Only treat containment
+    // as an echo when the candidate adds (almost) nothing beyond the reject text.
+    if (t === rr || rr.includes(t)) return false;
+    if (t.includes(rr) && t.length <= rr.length + 6) return false;
   }
   if (/【Soulmate 插件/.test(t)) return false;
   if (/勿复述/.test(t) && /插件/.test(t)) return false;

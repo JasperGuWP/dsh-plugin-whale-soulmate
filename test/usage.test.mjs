@@ -364,6 +364,20 @@ test('isToastWorthyReply rejects wake meta / English test prompts', async () => 
   assert.equal(isToastWorthyReply('【Soulmate 插件·开机问候·勿复述】请打招呼'), false);
 });
 
+test('isToastWorthyReply keeps a genuine answer that quotes the user (not an echo)', async () => {
+  const { isToastWorthyReply } = await import('../packages/soulmate-core/usage.mjs');
+  const userLine = '我说了啥';
+  const rejectTexts = [`【微信】${userLine}`, userLine];
+  // Real home-session answer to "what did I say?" naturally quotes the user line.
+  // It must NOT be discarded as an echo, or WeChat falls back to a different one-shot.
+  const good = '你刚在微信甩了张图过来——IT咖啡馆那条 GitHub 周榜 139 期。然后接了句「我说了啥」。就这些，没别的了。';
+  assert.equal(isToastWorthyReply(good, { rejectTexts }), true);
+  // Verbatim / prefixed / near-verbatim echoes are still rejected.
+  assert.equal(isToastWorthyReply(userLine, { rejectTexts }), false);
+  assert.equal(isToastWorthyReply(`【微信】${userLine}`, { rejectTexts }), false);
+  assert.equal(isToastWorthyReply(`${userLine}。`, { rejectTexts }), false);
+});
+
 test('waitForSessionUsage without whenIdle fails fast when nothing arrives', async () => {
   const started = Date.now();
   const out = await waitForSessionUsage(
