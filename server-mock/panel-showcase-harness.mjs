@@ -95,7 +95,73 @@ const routes = {
     ],
   },
   'qqbot/sync': { ok: true, imported: 5, conversations: 2 },
-  usage: { ok: true, days: [], today: { total: 18, byKind: { chat: 9, 'intent-llm': 4, 'im-proactive': 3, 'engage-llm': 2 } }, cap: { daily: 60 } },
+  usage: {
+    ok: true, at: iso(0),
+    config: { dailyAutoTokenCap: 2000000, onCapReached: 'block', keepDays: 90 },
+    today: { dateKey: '2026-12-04', totalTokens: 210247, autoTokens: 200000, userTokens: 10247, calls: 7, blocked: 0,
+      byKind: [{ kind: 'boot', totalTokens: 178300 }, { kind: 'im-proactive', totalTokens: 1321 }, { kind: 'engage-llm', totalTokens: 1098 }, { kind: 'intent-llm', totalTokens: 1032 }] },
+    sessionChat: { ok: true, totalTokens: 0, turns: 0 },
+    cap: { used: 210247, limit: 2000000, remaining: 1789753, reached: false, unlimited: false },
+    trend: [
+      { dateKey: '2026-11-28', totalTokens: 0, autoTokens: 0, userTokens: 0, blocked: 0 },
+      { dateKey: '2026-11-29', totalTokens: 0, autoTokens: 0, userTokens: 0, blocked: 0 },
+      { dateKey: '2026-11-30', totalTokens: 3028080, autoTokens: 3028080, userTokens: 0, blocked: 0 },
+      { dateKey: '2026-12-01', totalTokens: 0, autoTokens: 0, userTokens: 0, blocked: 0 },
+      { dateKey: '2026-12-02', totalTokens: 744907, autoTokens: 744907, userTokens: 0, blocked: 0 },
+      { dateKey: '2026-12-03', totalTokens: 478789, autoTokens: 470000, userTokens: 8789, blocked: 0 },
+      { dateKey: '2026-12-04', totalTokens: 210247, autoTokens: 200000, userTokens: 10247, blocked: 0 },
+    ],
+    billing: {
+      enabled: true, showCard: true, displayCurrency: 'CNY', asOf: '2026-06', customPrices: 0,
+      today: { dateKey: '2026-12-04', totals: { CNY: 0.432 }, label: '¥0.43', calls: 7, pricedCalls: 7, unpricedCalls: 0, unpricedTokens: 0, totalTokens: 210247,
+        byProvider: [{ provider: 'aliyun', cost: { CNY: 0.432 }, totalTokens: 210247, calls: 7 }],
+        byModel: [{ provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash-1017', cost: { CNY: 0.424 }, totalTokens: 206796, calls: 6 }, { provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash', cost: { CNY: 0.008 }, totalTokens: 3451, calls: 1 }],
+        byKind: [] },
+      week: { totals: { CNY: 1.026 }, label: '¥1.03', calls: 51, unpricedCalls: 32 },
+      all: { totals: { CNY: 1.026 }, label: '¥1.03', calls: 136, pricedCalls: 19, unpricedCalls: 117, unpricedTokens: 5839463, totalTokens: 6455518,
+        byProvider: [{ provider: 'aliyun', cost: { CNY: 1.026 }, totalTokens: 616055, calls: 19 }],
+        byModel: [
+          { provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash-1017', cost: { CNY: 1.003 }, totalTokens: 605074, calls: 17 },
+          { provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash', cost: { CNY: 0.023 }, totalTokens: 10981, calls: 2 },
+        ],
+        byDay: [
+          { dateKey: '2026-11-25', cost: {}, totalTokens: 490261, calls: 28, pricedCalls: 0, unpricedCalls: 28 },
+          { dateKey: '2026-11-26', cost: {}, totalTokens: 1503234, calls: 28, pricedCalls: 0, unpricedCalls: 28 },
+          { dateKey: '2026-11-30', cost: {}, totalTokens: 3028080, calls: 29, pricedCalls: 0, unpricedCalls: 29 },
+          { dateKey: '2026-12-02', cost: {}, totalTokens: 744907, calls: 25, pricedCalls: 0, unpricedCalls: 25 },
+          { dateKey: '2026-12-03', cost: { CNY: 0.594 }, totalTokens: 478789, calls: 19, pricedCalls: 12, unpricedCalls: 7 },
+          { dateKey: '2026-12-04', cost: { CNY: 0.432 }, totalTokens: 210247, calls: 7, pricedCalls: 7, unpricedCalls: 0 },
+        ] },
+    },
+  },
+  'usage/billing': {
+    ok: true, enabled: true, showCard: true, displayCurrency: 'CNY', asOf: '2026-06',
+    today: { totals: { CNY: 0.432 }, totalTokens: 210247, calls: 7, unpricedCalls: 0, unpricedTokens: 0,
+      byProvider: [{ provider: 'aliyun', cost: { CNY: 0.432 }, totalTokens: 210247, calls: 7 }] },
+    week: { totals: { CNY: 1.026 }, calls: 51 },
+    all: { totals: { CNY: 1.026 }, calls: 136, pricedCalls: 19, unpricedCalls: 117, unpricedTokens: 5839463,
+      totalTokens: 6455518, firstAt: '2026-11-25T00:00:00.000Z' },
+  },
+  'usage/range': {
+    ok: true, enabled: true, from: '', to: '', provider: '', model: '', asOf: '2026-06',
+    label: '¥1.03', totals: { CNY: 1.026 }, calls: 136, pricedCalls: 19, unpricedCalls: 117, unpricedTokens: 5839463, totalTokens: 6455518,
+    allLabel: '¥1.03', allTotals: { CNY: 1.026 },
+    providers: ['aliyun'],
+    models: [{ provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash-1017' }, { provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash' }],
+    byProvider: [{ provider: 'aliyun', cost: { CNY: 1.026 }, totalTokens: 616055, calls: 19 }],
+    byModel: [
+      { provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash-1017', cost: { CNY: 1.003 }, totalTokens: 605074, calls: 17 },
+      { provider: 'qwen-token-plan', model: 'deepseek-v4.1-flash', cost: { CNY: 0.023 }, totalTokens: 10981, calls: 2 },
+    ],
+    byDay: [
+      { dateKey: '2026-11-25', cost: {}, totalTokens: 490261, calls: 28, pricedCalls: 0, unpricedCalls: 28 },
+      { dateKey: '2026-11-26', cost: {}, totalTokens: 1503234, calls: 28, pricedCalls: 0, unpricedCalls: 28 },
+      { dateKey: '2026-11-30', cost: {}, totalTokens: 3028080, calls: 29, pricedCalls: 0, unpricedCalls: 29 },
+      { dateKey: '2026-12-02', cost: {}, totalTokens: 744907, calls: 25, pricedCalls: 0, unpricedCalls: 25 },
+      { dateKey: '2026-12-03', cost: { CNY: 0.594 }, totalTokens: 478789, calls: 19, pricedCalls: 12, unpricedCalls: 7 },
+      { dateKey: '2026-12-04', cost: { CNY: 0.432 }, totalTokens: 210247, calls: 7, pricedCalls: 7, unpricedCalls: 0 },
+    ],
+  },
   experience: { ok: true, notes: [{ kind: 'im-group', period: 'night', lesson: '夜里群里主人回得短，主动话头收着点', samples: 4, at: iso(86400000) }] },
   growth: {
     ok: true,
@@ -113,13 +179,17 @@ const routes = {
 const { sources, deps } = await collectModules('./entry.mjs');
 const table = moduleTableSource('./entry.mjs', sources, deps, 'showcase');
 
-const HTML = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
+const HTML = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>soulmate panel showcase</title>
 <script crossorigin src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
 <script crossorigin src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
 <style>html,body{margin:0;background:#f4f7fd;font-family:system-ui,"Microsoft YaHei",sans-serif}
-#root{max-width:1120px;margin:0 auto;padding:16px}</style></head><body>
+#root{max-width:1120px;margin:0 auto;padding:16px;padding-left:300px}
+.sidebar-demo{position:fixed;left:8px;bottom:8px;width:268px;padding:8px;background:#f7f8fa;border:1px solid #e3e5e8;border-radius:12px;z-index:9999}
+.sidebar-demo-user{display:flex;align-items:center;gap:8px;margin-top:7px;padding:9px 8px;border-radius:8px;background:#eceef1;font-size:13px;color:#111}
+.sidebar-demo-user i{display:block;width:24px;height:24px;border-radius:50%;background:linear-gradient(135deg,#79a5d4,#dfb86f)}</style></head><body>
 <div id="root"></div>
+<div class="sidebar-demo" id="sidebar-demo"><div id="sidebar-cost"></div><div class="sidebar-demo-user"><i></i>用户头像 / 账户</div></div>
 <script>
 (function () {
   var tab = new URLSearchParams(location.search).get('tab') || 'dsbot';
@@ -131,9 +201,12 @@ const HTML = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
   };
 ${table}
   var panel = __makeRequire('')('./panel.mjs');
+  var card = __makeRequire('')('./billing-card.mjs');
   var styles = __makeRequire('')('./styles.mjs');
   styles.injectStyles();
   var root = ReactDOM.createRoot(document.getElementById('root'));
+  var costRoot = ReactDOM.createRoot(document.getElementById('sidebar-cost'));
+  costRoot.render(React.createElement(card.SidebarBillingCard));
   root.render(React.createElement(panel.SoulmatePanelPage, {}));
   window.__showcaseReady = true;
 })();

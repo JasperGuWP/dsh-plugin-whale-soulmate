@@ -267,6 +267,7 @@ export function createChatHomeRuntime({ home, ctx, sessionController, promptEngi
           // prompt() returns {accepted:true} before the model finishes — wait for real usage.
           let replyText = visible;
           let usagePayload = null;
+          let billingRoute = {};
           let toastedFinal = false;
           const wakePlain = stripWakeBubbleMark(visible);
           try {
@@ -288,6 +289,7 @@ export function createChatHomeRuntime({ home, ctx, sessionController, promptEngi
                 notePetSay(replyText, deliveryKind);
                 toastedFinal = true;
               }
+              billingRoute = { billingMessageId: waited.billingMessageId, model: waited.model, provider: waited.provider };
               if (waited.rawUsage) usagePayload = waited.rawUsage;
               else if (waited.usage?.real) {
                 usagePayload = {
@@ -316,6 +318,7 @@ export function createChatHomeRuntime({ home, ctx, sessionController, promptEngi
             text: replyText,
             sessionId: ensured.sessionId,
             via: 'host',
+            ...billingRoute,
             usage: usagePayload || undefined,
             out: delivered.out,
           };

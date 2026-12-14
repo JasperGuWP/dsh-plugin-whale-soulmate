@@ -95,6 +95,18 @@ export function apply(ctx, config = {}) {
   // The inject callback below captures the resolved service into this slot instead.
   let llmService = null;
   const getLlm = () => llmService || optional('llm');
+  // The profile that launched this process names its patch file (`patchPath`); the LLM
+  // service only publishes route ids and names, so that file is where a route's endpoint,
+  // and with it the billing vendor, comes from.
+  const getProfileContext = () => {
+    const fromService = optional('profileContext');
+    if (fromService) return fromService;
+    try {
+      return ctx.profileContext || null;
+    } catch {
+      return null;
+    }
+  };
 
   // ------------------------------------------------------------------ runtime domains
   const promptEngine = createPromptEngine({ home, warn, sessionController, pushEvent });
@@ -114,7 +126,8 @@ export function apply(ctx, config = {}) {
 
   const desktopSelection = createDesktopModelSelection({ ctx, warn, sessionController });
   track(() => desktopSelection.dispose);
-  const usage = createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection });
+  const usage = createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection, getProfileContext, ctx });
+  track(() => usage.dispose);
 
   chatHome = createChatHomeRuntime({
     home, ctx, sessionController, promptEngine, pushEvent, warn,

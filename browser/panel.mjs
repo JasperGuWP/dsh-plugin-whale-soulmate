@@ -344,16 +344,19 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
         h('span', { key: 'label' }, label),
         control,
       ])
-      // Token 统计: fetch once when the tab opens, and after every save.
+      // Token 统计: fetched when the tab opens and then kept current while it stays open —
+      // the plugin keeps spending in the background, so a one-shot load goes stale on screen.
+      // A refresh keeps the user's unsaved cap edits: only the first load seeds the draft.
       // Declared up here, before the `if (!draft)` early return, on purpose: React requires
       // hooks to run in the same order on every render. A `useCallback` below the early
       // return meant that the very first paint (draft still null) registered one hook fewer
       // than the next one, which desynchronises the hook list and blanks the whole settings
       // page. Both setters are stable, so keeping the callback above costs nothing.
-      const loadUsage = React.useCallback(async () => {
+      const loadUsage = React.useCallback(async (keepDraft) => {
         const res = await api('usage')
         if (res && res.ok !== false) {
           setUsage(res)
+          if (keepDraft) return
           setUsageDraft({
             dailyAutoTokenCap: res.config ? res.config.dailyAutoTokenCap : 2000000,
             onCapReached: (res.config && res.config.onCapReached) || 'block',
@@ -362,8 +365,23 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
       }, [])
 
       React.useEffect(() => {
-        if ((tab === 'usage' || tab === 'rhythm') && !usage) loadUsage()
-      }, [tab, usage, loadUsage])
+        if (tab !== 'usage' && tab !== 'rhythm') return undefined
+        loadUsage(false)
+        let alive = true
+        // `/api/usage` also folds the host session log, so it polls slower than the card.
+        const timer = setInterval(() => {
+          if (!alive) return
+          if (typeof document !== 'undefined' && document.hidden) return
+          loadUsage(true)
+        }, 15000)
+        const onVisible = () => { if (!document.hidden) loadUsage(true) }
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)
+        return () => {
+          alive = false
+          clearInterval(timer)
+          if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisible)
+        }
+      }, [tab, loadUsage])
 
       React.useEffect(() => {
         if (tab !== 'diary') return undefined
@@ -617,7 +635,10 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
         identity: [identity, lookPetCardEl, h(SoulShareCard, { key: 'soul-share', onImported: load })],
         rhythm: [rhythmCard],
         surf: [surfPage],
-        usage: [usageCard({ usage, draft: usageDraft, busy: usageBusy, note: usageNote, h, onDraft: (patch) => setUsageDraft((prev) => ({ ...(prev || {}), ...patch })), onSave: saveUsage })],
+        usage: [usageCard({ usage, onPricesSaved: billing => {
+          setUsage(prev => ({ ...prev, config: { ...prev.config, billing }, billing: { ...prev.billing, priceRevision: 'saved-' + Date.now() } }))
+          loadUsage(true)
+        }, draft: usageDraft, busy: usageBusy, note: usageNote, h, onDraft: (patch) => setUsageDraft((prev) => ({ ...(prev || {}), ...patch })), onSave: saveUsage })],
         diary: [diaryCard({
           shelf,
           book: diaryBook,

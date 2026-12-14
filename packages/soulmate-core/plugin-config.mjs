@@ -158,6 +158,13 @@ export const CONFIG_PATCH_KEYS = {
     dailyAutoTokenCap: 'number',
     onCapReached: 'string',
     keepDays: 'number',
+    billing: {
+      enabled: 'boolean',
+      showCard: 'boolean',
+      displayCurrency: 'string',
+      // Override rules are validated in usage-runtime (pattern + non-negative prices).
+      prices: 'object-array',
+    },
   },
 };
 

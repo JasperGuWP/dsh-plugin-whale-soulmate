@@ -8,6 +8,7 @@ const { createWidget } = require('./widget.mjs')
 const { installWakeBubbleHider } = require('./wake-bubble-hide.mjs')
 const { installThinkingLabel } = require('./thinking-label.mjs')
 const { installNotifications } = require('./notify.mjs')
+const { SidebarBillingCard, TurnCostBadge } = require('./billing-card.mjs')
 
     // ------------------------------------------------------------------
     // Plugin entry
@@ -88,8 +89,19 @@ const { installNotifications } = require('./notify.mjs')
           name: 'conversation.chat.node',
           key: KIND,
         }, ChatSoulmateNode)))
+        disposers.push(slots.inject('conversation.chat.assistant-actions', () => slots.register({
+          name: 'conversation.chat.assistant-actions', id: 'soulmate-turn-cost', order: 40,
+        }, TurnCostBadge)))
 
         mountPanellist()
+
+        // Cost summary in the sidebar footer, immediately above the profile/settings area.
+        // This is the same surface as dsh-cost-meter's sidebar/composer cost entry, but sized
+        // for the narrow left rail rather than the conversation composer.
+        disposers.push(slots.inject('sidebar.footer.action', () => slots.register({
+          name: 'sidebar.footer.action', id: 'soulmate-cost', order: 90, label: '今日费用',
+        }, SidebarBillingCard)))
+
         setLabelChangeHook((name) => {
           const next = sidebarLabelOf(name)
           if (next === sidebarLabel) return

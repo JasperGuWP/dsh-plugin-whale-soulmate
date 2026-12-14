@@ -72,8 +72,16 @@ export const DEFAULT_CONFIG = Object.freeze({
     dailyAutoTokenCap: 2_000_000,
     // Behaviour once the cap is hit: 'block' refuses the call, 'warn' only records it.
     onCapReached: 'block',
-    // Keep the ledger compact; older lines are pruned on read.
-    keepDays: 90,
+    // Permanent retention: the ledger is append-only and never auto-pruned. 0 = keep forever.
+    keepDays: 0,
+    // Multi-vendor cost estimate. The card above the input reads this; `prices` overrides
+    // the built-in reference table (see billing.mjs) without a code change.
+    billing: {
+      enabled: true,
+      showCard: true,
+      displayCurrency: 'CNY',
+      prices: [],
+    },
   },
   // Dedicated DSH chat window for soulmate. Proactive/boot delivery targets activeSessionId only;
   // filled windows rotate (turns OR est tokens). Old windows stay open for the user.

@@ -189,6 +189,15 @@ test('pruneUsageRows keeps the recent window and reports the drop', () => {
   assert.equal(out.dropped, 1);
 });
 
+test('pruneUsageRows: keepDays 0 means permanent retention (keep everything)', () => {
+  const now = local(12, 0, 11);
+  const ancient = buildUsageRow({ kind: 'proactive', usage: { totalTokens: 1, real: true }, nowMs: now - 999 * 86_400_000 });
+  const fresh = buildUsageRow({ kind: 'proactive', usage: { totalTokens: 2, real: true }, nowMs: now });
+  const out = pruneUsageRows([ancient, fresh], { nowMs: now, keepDays: 0 });
+  assert.equal(out.rows.length, 2, 'nothing is dropped under permanent retention');
+  assert.equal(out.dropped, 0);
+});
+
 test('extractLatestAssistantUsage reads TokenUsage off assistant/message events', () => {
   const empty = extractLatestAssistantUsage({ records: [] });
   assert.equal(empty.assistantCount, 0);

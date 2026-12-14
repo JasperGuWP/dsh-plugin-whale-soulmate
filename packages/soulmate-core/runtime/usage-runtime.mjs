@@ -16,26 +16,56 @@ import {
   summarizeUsage,
 } from '../usage.mjs';
 import { isChatModel, resolveLlmModel } from '../llm-model-pick.mjs';
+import { isPriceEntry, resolvePrice } from '../billing.mjs';
+import { createBillingRuntime } from './billing-runtime.mjs';
 import { errMsg, str } from '../small-utils.mjs';
 
-export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection }) {
+export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection, getProfileContext, ctx }) {
   const loadUsageConfig = async () => {
     const conf = await loadConfig(home);
     const u = conf.usage ?? {};
     const cap = Number(u.dailyAutoTokenCap);
+    const b = u.billing ?? {};
     return {
       cap: Number.isFinite(cap) && cap > 0 ? Math.floor(cap) : 0,
       onCapReached: u.onCapReached === 'warn' ? 'warn' : 'block',
-      keepDays: Math.max(1, Math.floor(Number(u.keepDays) || 90)),
+      keepDays: Math.max(0, Math.floor(Number(u.keepDays) || 0)),
       tzOffsetMinutes: Number.isFinite(Number(conf.proactive?.tzOffsetMinutes))
         ? Number(conf.proactive.tzOffsetMinutes)
         : 480,
+      billing: {
+        enabled: b.enabled !== false,
+        showCard: b.showCard !== false,
+        displayCurrency: ['CNY', 'USD'].includes(str(b.displayCurrency).toUpperCase())
+          ? str(b.displayCurrency).toUpperCase()
+          : 'CNY',
+        prices: Array.isArray(b.prices) ? b.prices : [],
+      },
     };
   };
 
+  const billingRuntime = createBillingRuntime({ ctx, home, loadUsageConfig, getProfileContext, desktopSelection, pushEvent, warn });
+  const { vendorOf, getBillingSnapshot, getRangeBill, getTurnCost } = billingRuntime;
+
+  /** Which route is the DSH conversation picker currently on (the fallback when a call cannot say). */
+  const liveRoute = () => {
+    try {
+      const live = typeof desktopSelection?.current === 'function' ? desktopSelection.current() : undefined;
+      return { model: str(live?.model), provider: str(live?.provider) };
+    } catch {
+      return { model: '', provider: '' };
+    }
+  };
+
   const recordUsage = async (row) => {
-    const res = await appendUsageRow(home.usagePath, row);
+    const res = row.messageId ? await billingRuntime.recordMessage(row) : await appendUsageRow(home.usagePath, row);
+    if (res.duplicate) return res;
     if (!res.ok) warn('usage ledger append failed', res.error);
+    // Cheap wake-up for the cost card and the usage tab: they watch this feed, so a new
+    // call shows up within a poll instead of when the next slow timer happens to fire.
+    else if (typeof pushEvent === 'function' && !row.blocked) {
+      pushEvent('usage', { kind: row.kind, tokens: row.totalTokens, priced: row.priced === true });
+    }
     return res;
   };
 
@@ -45,8 +75,14 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
    * `call` is the host's generateReply-shaped function; `prompt`/`reply` are used only for
    * the estimate fallback when the host does not report usage. A refused auto call writes a
    * `blocked` row so "she wanted to speak but the cap stopped her" stays explainable.
+   *
+   * Cost side: the row records the route (`model`/`provider`) and a priced `cost` object.
+   * The route comes from the call result when it carries one (`oneShotLlm` attaches it),
+   * then from the caller's explicit `model`/`provider`, then from the DSH picker's live
+   * selection. If no price rule matches, the row is still written — with `priced: false`,
+   * never with a fabricated ¥0.
    */
-  const meteredCall = async ({ kind, trigger, call, prompt, fallbackReply = '' }) => {
+  const meteredCall = async ({ kind, trigger, call, prompt, fallbackReply = '', model = '', provider = '' }) => {
     const cfgUsage = await loadUsageConfig();
     let capCheck = { allow: true, reason: 'no-cap', used: 0, cap: cfgUsage.cap, remaining: Infinity };
 
@@ -63,7 +99,9 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       if (!capCheck.allow) {
         // `warn` records the overage and still runs; `block` refuses outright.
         if (cfgUsage.onCapReached === 'block') {
-          await recordUsage(buildBlockedRow({ kind, note: `daily token cap reached (${capCheck.used}/${capCheck.cap})` }));
+          const live = liveRoute();
+          const route = { model: str(model) || live.model, provider: str(provider) || live.provider };
+          await recordUsage(buildBlockedRow({ kind, note: `daily token cap reached (${capCheck.used}/${capCheck.cap})`, ...route }));
           pushEvent('usage-blocked', { kind, used: capCheck.used, cap: capCheck.cap });
           return { ok: false, blocked: true, reason: 'daily-token-cap', used: capCheck.used, cap: capCheck.cap };
         }
@@ -80,18 +118,30 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
 
     const replyText = typeof out === 'string' ? out : str(out?.text);
     const usage = normalizeUsage(out);
-    await recordUsage(
-      buildUsageRow({
-        kind,
-        trigger,
-        prompt: str(prompt),
-        reply: replyText || str(fallbackReply),
-        usage,
-        note: error ? `call failed: ${errMsg(error)}` : capCheck.reason,
-      }),
-    );
+    const resultModel = str(out?.model ?? out?.modelId);
+    const resultProvider = str(out?.provider);
+    const live = liveRoute();
+    const route = {
+      model: resultModel || str(model) || live.model,
+      provider: resultProvider || str(provider) || live.provider,
+    };
+    const vendor = vendorOf(route.provider);
+    const price = cfgUsage.billing.enabled
+      ? resolvePrice({ ...route, vendor }, { overrides: cfgUsage.billing.prices, atMs: Date.now() })
+      : null;
+    const row = buildUsageRow({
+      kind, trigger, usage, vendor, price,
+      prompt: str(prompt),
+      reply: replyText || str(fallbackReply),
+      note: error ? `call failed: ${errMsg(error)}` : capCheck.reason,
+      model: route.model,
+      provider: route.provider,
+    });
+    const messageId = str(out?.billingMessageId).trim();
+    if (messageId && usage.real) row.messageId = messageId;
+    await recordUsage(row);
     if (error) throw error;
-    return { ok: true, out, usage, cap: capCheck };
+    return { ok: true, out, usage, cap: capCheck, route, cost: row.priced ? 'priced' : 'unpriced' };
   };
 
   async function listHostModels() {
@@ -138,8 +188,20 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
 
   /** One-shot text generation for dream/distill; injectable via cfg.llmOneShot for tests. */
   async function oneShotLlm({ prompt, modelId, kind }) {
+    // Every return path carries the route it actually used, so `meteredCall` can price the
+    // row without guessing. Consumers read `.text`; the extra fields are inert for them.
+    const withRoute = (result, route = {}) => {
+      const base = typeof result === 'string'
+        ? { text: result }
+        : (result && typeof result === 'object' ? result : { text: str(result) });
+      return {
+        ...base,
+        model: str(base.model ?? base.modelId) || str(route.model),
+        provider: str(base.provider) || str(route.provider),
+      };
+    };
     if (typeof cfg.llmOneShot === 'function') {
-      return cfg.llmOneShot({ prompt, modelId, kind });
+      return withRoute(await cfg.llmOneShot({ prompt, modelId, kind }), { model: modelId });
     }
     // User decision (2026-11-24): every internal call defaults to the model currently
     // selected in the DSH conversation picker. An explicit modelId (a per-feature
@@ -148,7 +210,8 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
     if (!str(modelId).trim() && live?.model) modelId = str(live.model);
     const controller = sessionController();
     if (typeof controller?.generateReply === 'function') {
-      return controller.generateReply({ text: prompt, model: modelId, purpose: kind });
+      const res = await controller.generateReply({ text: prompt, model: modelId, purpose: kind });
+      return withRoute(res, { model: modelId, provider: live?.provider });
     }
     // Desktop hosts expose no generateReply. The real host `llm` service is an adapter
     // registry with a streaming API — llm.stream({provider, model, messages, …}) yields
@@ -247,13 +310,15 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       if (!text.trim()) {
         throw new Error(`[soulmate] llm stream returned no text (provider=${provider} model=${model})`);
       }
-      return { text, usage };
+      return { text, usage, model, provider };
     }
     if (llm && typeof llm.chat === 'function') {
-      return llm.chat({ model: modelId, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }], purpose: kind });
+      const res = await llm.chat({ model: modelId, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }], purpose: kind });
+      return withRoute(res, { model: modelId, provider: live?.provider });
     }
     if (llm && typeof llm.complete === 'function') {
-      return llm.complete({ model: modelId, prompt, purpose: kind });
+      const res = await llm.complete({ model: modelId, prompt, purpose: kind });
+      return withRoute(res, { model: modelId, provider: live?.provider });
     }
     throw new Error('[soulmate] no llm one-shot available');
   }
@@ -270,7 +335,8 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
    */
   async function getUsageSnapshot(options = {}) {
     const cfgUsage = await loadUsageConfig();
-    const all = await readUsageRows(home.usagePath).catch(() => []);
+    const ledger = await billingRuntime.loadLedger(cfgUsage);
+    const all = ledger.rows;
     const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
     const today = summarizeUsage(all, { nowMs, tzOffsetMinutes: cfgUsage.tzOffsetMinutes });
     const cap = checkDailyCap({
@@ -336,13 +402,16 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       sessionChat = { ...sessionChat, ok: false, error: errMsg(err) };
     }
 
+    const billing = await getBillingSnapshot({ nowMs, cfgUsage, ledger });
     return {
       ok: true,
       at: new Date(nowMs).toISOString(),
+      billing,
       config: {
         dailyAutoTokenCap: cfgUsage.cap,
         onCapReached: cfgUsage.onCapReached,
         keepDays: cfgUsage.keepDays,
+        billing: cfgUsage.billing,
       },
       today,
       sessionChat,
@@ -396,12 +465,79 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
     }
     if (next.keepDays !== undefined) {
       const n = Number(next.keepDays);
-      if (!Number.isFinite(n) || n < 1) throw new Error('[soulmate] usage.keepDays must be a number >= 1');
+      if (!Number.isFinite(n) || n < 0) throw new Error('[soulmate] usage.keepDays must be a number >= 0 (0 = 永久保留)');
       next.keepDays = Math.floor(n);
+    }
+    // Billing knobs. Price overrides are validated entry by entry: a typo'd rule that is
+    // silently dropped would leave the card showing a number the user thinks they changed.
+    if (patch.billing !== undefined) {
+      const b = patch.billing;
+      if (!b || typeof b !== 'object' || Array.isArray(b)) {
+        throw new Error('[soulmate] usage.billing must be an object');
+      }
+      const nextBilling = {};
+      if (b.enabled !== undefined) {
+        if (typeof b.enabled !== 'boolean') throw new Error('[soulmate] usage.billing.enabled must be a boolean');
+        nextBilling.enabled = b.enabled;
+      }
+      if (b.showCard !== undefined) {
+        if (typeof b.showCard !== 'boolean') throw new Error('[soulmate] usage.billing.showCard must be a boolean');
+        nextBilling.showCard = b.showCard;
+      }
+      if (b.displayCurrency !== undefined) {
+        const cur = str(b.displayCurrency).toUpperCase();
+        if (!['CNY', 'USD'].includes(cur)) throw new Error('[soulmate] usage.billing.displayCurrency must be CNY or USD');
+        nextBilling.displayCurrency = cur;
+      }
+      if (b.prices !== undefined) {
+        if (!Array.isArray(b.prices)) throw new Error('[soulmate] usage.billing.prices must be an array');
+        if (b.prices.length > 100) throw new Error('[soulmate] usage.billing.prices holds at most 100 rules');
+        nextBilling.prices = b.prices.map((entry, index) => {
+          if (!isPriceEntry(entry)) {
+            throw new Error(`[soulmate] usage.billing.prices[${index}] needs a pattern and non-negative input/output prices`);
+          }
+          const clean = {
+            pattern: str(entry.pattern || entry.match).trim(),
+            currency: (str(entry.currency).toUpperCase() || 'CNY'),
+            input: Number(entry.input),
+            output: Number(entry.output),
+          };
+          try { new RegExp(clean.pattern, 'i'); }
+          catch { throw new Error(`[soulmate] usage.billing.prices[${index}] 匹配规则不是有效的正则表达式`); }
+          if (entry.cacheRead != null && (entry.cacheRead === '' || !Number.isFinite(Number(entry.cacheRead)))) {
+            throw new Error(`[soulmate] usage.billing.prices[${index}] 缓存单价无效`);
+          }
+          if (entry.vendor) clean.vendor = str(entry.vendor).toLowerCase().slice(0, 40);
+          if (!['CNY', 'USD'].includes(clean.currency)) {
+            throw new Error(`[soulmate] usage.billing.prices[${index}].currency must be CNY or USD`);
+          }
+          if (entry.cacheRead !== undefined && entry.cacheRead !== null) clean.cacheRead = Number(entry.cacheRead);
+          if (entry.label) clean.label = str(entry.label).slice(0, 60);
+          // Peak pricing: keep the same shape the built-in catalog uses, so an override can
+          // express "this route is cheaper at night" without a code change.
+          if (entry.offPeak && typeof entry.offPeak === 'object') {
+            const off = { input: Number(entry.offPeak.input ?? entry.input), output: Number(entry.offPeak.output ?? entry.output) };
+            if (!Number.isFinite(off.input) || !Number.isFinite(off.output) || off.input < 0 || off.output < 0) {
+              throw new Error(`[soulmate] usage.billing.prices[${index}].offPeak needs non-negative input/output`);
+            }
+            if (entry.offPeak.cacheRead !== undefined) off.cacheRead = Number(entry.offPeak.cacheRead);
+            clean.offPeak = off;
+          }
+          if (Array.isArray(entry.peakWindows)) {
+            clean.peakWindows = entry.peakWindows
+              .filter((w) => Array.isArray(w) && w.length === 2 && Number.isFinite(Number(w[0])) && Number.isFinite(Number(w[1])))
+              .map(([s, e]) => [Number(s), Number(e)]);
+          }
+          if (entry.tzOffsetMinutes !== undefined) clean.tzOffsetMinutes = Number(entry.tzOffsetMinutes);
+          if (entry.weekdaysOnly !== undefined) clean.weekdaysOnly = entry.weekdaysOnly === true;
+          return clean;
+        });
+      }
+      if (Object.keys(nextBilling).length) next.billing = nextBilling;
     }
     if (Object.keys(next).length) await saveConfigAuto(home, { usage: next });
     return { ok: true, config: await loadUsageConfig() };
   }
 
-  return { meteredCall, listHostModels, oneShotLlm, kindBudget, getUsageSnapshot, setUsageConfig, loadUsageConfig };
+  return { meteredCall, listHostModels, oneShotLlm, kindBudget, getUsageSnapshot, getBillingSnapshot, getRangeBill, getTurnCost, dispose: billingRuntime.dispose, setUsageConfig, loadUsageConfig };
 }

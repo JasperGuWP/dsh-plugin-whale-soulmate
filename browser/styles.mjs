@@ -1,9 +1,10 @@
 // The plugin stylesheet: injected once on apply, removed on dispose.
 const { CSS_KEY } = require('./util.mjs')
+const { BILLING_CSS } = require('./styles-billing.mjs')
 
     const CSS = `
 .sm-widget{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:262px;color:var(--dsw-alias-label-primary,#0f1115);font-family:var(--dsw-font-family,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif);font-size:var(--dsh-content-font-size,14px);line-height:1.5;user-select:none;-webkit-font-smoothing:antialiased}
-.sm-widget *,.sm-mini *,.sm-overlay *,.sm-onb *{box-sizing:border-box}
+.sm-widget *,.sm-mini *,.sm-overlay *,.sm-onb *,.sm-cost *{box-sizing:border-box}
 
 /* Surface: elevation stroke + two faint glows, the same material the shell uses for
    floating panels, so the card reads as part of the app rather than on top of it. */
@@ -415,13 +416,13 @@ video.sm-sprite-preview{background:transparent;object-fit:contain;object-positio
 .sm-usage-cap-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px;color:var(--sm-ink2,#4e5561);margin-bottom:6px}
 .sm-usage-cap-row>b.ok{color:var(--dsw-alias-state-success-primary,#1a9f5a)}
 .sm-usage-cap-row>b.warn{color:var(--dsw-alias-state-warn-primary,#f59e0b)}
-.sm-usage-track{height:4px;border-radius:2px;background:color-mix(in srgb,var(--sm-ink,#0f1115) 8%,transparent);overflow:hidden}
+.sm-usage-track{height:4px;border-radius:2px;background:color-mix(in srgb,var(--sm-accent,#4d6bfe) 12%,transparent);overflow:hidden}
 .sm-usage-track>i{display:block;height:100%;background:var(--sm-accent,#4d6bfe);border-radius:2px}
 .sm-usage-track>i.warn{background:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .sm-usage-spark{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
 .sm-usage-bars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:48px}
-.sm-usage-bar{display:flex;align-items:flex-end;justify-content:center;height:100%;background:color-mix(in srgb,var(--sm-ink,#0f1115) 5%,transparent);border-radius:3px;overflow:hidden}
-.sm-usage-bar>i{display:block;width:100%;min-height:2px;background:color-mix(in srgb,var(--sm-accent,#4d6bfe) 75%,transparent);border-radius:3px 3px 0 0}
+.sm-usage-bar{display:flex;align-items:flex-end;justify-content:center;height:100%;background:color-mix(in srgb,var(--sm-accent,#4d6bfe) 9%,transparent);border-radius:3px;overflow:hidden}
+.sm-usage-bar>i{display:block;width:100%;min-height:2px;background:var(--sm-accent,#4d6bfe);border-radius:3px 3px 0 0}
 .sm-usage-bar.blocked>i{background:var(--dsw-alias-state-warn-primary,#f59e0b)}
 .sm-usage-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;font-family:var(--sm-mono);font-size:9px;letter-spacing:.02em;color:var(--sm-ink3,#8a8f99);text-align:center}
 .sm-usage-kinds{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
@@ -429,7 +430,8 @@ video.sm-sprite-preview{background:transparent;object-fit:contain;object-positio
 .sm-usage-kind>span:last-of-type{font-family:var(--sm-mono);font-variant-numeric:tabular-nums}
 .sm-usage-form{margin-top:14px;padding-top:12px;border-top:1px dashed var(--sm-line,#e3e5e8)}
 /* one card owns a whole settings page row */
-.sm-usage-card{grid-column:1/-1}
+/* Keep usage charts and filters blue even when the desktop brand token is monochrome. */
+.sm-usage-card{grid-column:1/-1;--sm-accent:#4d6bfe}
 .sm-diary-card{display:flex;flex-direction:column;min-height:min(70vh,720px)}
 .sm-diary-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;flex:none}
 .sm-diary-tab{height:28px;padding:0 10px;border:1px solid var(--sm-line,#e3e5e8);border-radius:6px;background:transparent;color:var(--sm-ink2,#4e5561);font:inherit;font-size:12px;cursor:pointer}
@@ -653,7 +655,7 @@ video.sm-sprite-preview{background:transparent;object-fit:contain;object-positio
       try {
         if (typeof CSSStyleSheet === 'function' && typeof document.adoptedStyleSheets !== 'undefined') {
           const sheet = new CSSStyleSheet()
-          sheet.replaceSync(CSS)
+          sheet.replaceSync(CSS + BILLING_CSS)
           document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
           return () => {
             document.adoptedStyleSheets = document.adoptedStyleSheets.filter((candidate) => candidate !== sheet)
@@ -676,7 +678,7 @@ video.sm-sprite-preview{background:transparent;object-fit:contain;object-positio
         if (nonce) tag.setAttribute('nonce', nonce)
         document.head.appendChild(tag)
       }
-      tag.textContent = CSS
+      tag.textContent = CSS + BILLING_CSS
       return () => {
         if (tag.parentNode) tag.parentNode.removeChild(tag)
       }

@@ -2,6 +2,8 @@
 
 const React = require('react')
 const h = React.createElement
+const { BillingPrices } = require('./billing-prices.mjs')
+const { BillingStats } = require('./billing-stats.mjs')
 
 const K = {
   auto: '自动',
@@ -68,13 +70,13 @@ function usageCard(p) {
     hx('div', { key: 'head', className: 'sm-eng-head' }, [
       hx('div', { key: 't', className: 'sm-eng-title' }, [
         hx('b', { key: 'h3' }, '用量统计'),
-        hx('em', { key: 'p' }, '自动调用记在这里；专属对话窗可看对话页的「统计」。'),
+        hx('em', { key: 'p' }, '用量包含所有记录的调用，费用只统计有人民币单价的调用。'),
       ]),
     ]),
 
     hx('div', { key: 'today', className: 'sm-usage-totals' }, [
       hx('div', { key: 'all', className: 'sm-usage-big' }, [
-        hx('span', { key: 'l' }, '今日自动用量'),
+        hx('span', { key: 'l' }, '今日总用量'),
         hx('b', { key: 'v' }, fmt(today.totalTokens)),
       ]),
       hx('div', { key: 'auto', className: 'sm-usage-sub' }, [
@@ -105,6 +107,15 @@ function usageCard(p) {
     ]),
 
     sparkline(u.trend),
+
+    // Cost statistics are their own component: own range state (time pills + custom + filters)
+    // and /usage/range polling, independent of the token stats above.
+    u.billing && u.billing.enabled ? hx(BillingStats, {
+      key: 'billstats', priceRevision: u.billing.priceRevision,
+    }) : null,
+    u.billing?.enabled && cfg.billing ? hx(BillingPrices, {
+      key: 'prices', prices: cfg.billing.prices, onSaved: p.onPricesSaved,
+    }) : null,
 
     Array.isArray(today.byKind) && today.byKind.length
       ? hx('div', { key: 'kinds', className: 'sm-usage-kinds' }, today.byKind.map((k) =>

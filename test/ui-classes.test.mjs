@@ -38,13 +38,15 @@ const ALLOW_UNSTYLED = new Set([
 ]);
 
 async function collect() {
-  const css = await readFile(path.join(BROWSER, 'styles.mjs'), 'utf8');
+  // The stylesheet is split across styles.mjs + styles-billing.mjs; both are injected.
+  const css = (await readFile(path.join(BROWSER, 'styles.mjs'), 'utf8'))
+    + (await readFile(path.join(BROWSER, 'styles-billing.mjs'), 'utf8'));
   const defined = new Set();
   for (const m of css.matchAll(/\.(sm-[a-z0-9-]+)/g)) defined.add(m[1]);
 
   const used = new Map(); // class -> Set(files)
   for (const file of await walk(BROWSER)) {
-    if (path.basename(file) === 'styles.mjs') continue;
+    if (path.basename(file) === 'styles.mjs' || path.basename(file) === 'styles-billing.mjs') continue;
     const src = await readFile(file, 'utf8');
     for (const m of src.matchAll(/className:\s*'([^']*)'/g)) add(used, m[1], file);
     for (const m of src.matchAll(/className:\s*"([^"]*)"/g)) add(used, m[1], file);

@@ -23,6 +23,7 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { estimateTokens } from './budget.mjs';
+import { addCost, computeCost, isCost, lacksTokenSplit } from './billing.mjs';
 
 export const USAGE_TRIGGERS = Object.freeze(['auto', 'user']);
 /** The automatic work that must live inside the daily cap. */
@@ -62,14 +63,27 @@ export function normalizeUsage(out) {
   if (!u || typeof u !== 'object') {
     return { promptTokens: 0, completionTokens: 0, totalTokens: 0, real: false };
   }
-  const promptTokens = num(u.prompt_tokens ?? u.promptTokens ?? u.inputTokens ?? u.input_tokens, 0);
+  let promptTokens = num(u.prompt_tokens ?? u.promptTokens ?? u.inputTokens ?? u.input_tokens, 0);
   const completionTokens = num(u.completion_tokens ?? u.completionTokens ?? u.outputTokens ?? u.output_tokens, 0);
-  const totalTokens = num(u.total_tokens ?? u.totalTokens, 0) || promptTokens + completionTokens;
+  const reported = num(u.total_tokens ?? u.totalTokens, 0);
+  // DSH reports net input + cache reads + cache writes + output. OpenAI-style
+  // prompt_tokens already includes hits. Do not add those a second time.
+  const read = Math.max(0, num(u.cacheReadTokens ?? u.cache_read_input_tokens, 0));
+  const write = Math.max(0, num(u.cacheWriteTokens ?? u.cache_creation_input_tokens, 0));
+  const separate = read + write;
+  if (separate && (reported === promptTokens + completionTokens + separate ||
+      (!reported && (u.inputTokens != null || u.input_tokens != null)))) promptTokens += separate;
+  const totalTokens = reported || promptTokens + completionTokens;
   const real = totalTokens > 0;
   return {
     promptTokens: real ? promptTokens : 0,
     completionTokens: real ? completionTokens : 0,
     totalTokens: real ? totalTokens : 0,
+    cacheHitTokens: num(u.prompt_cache_hit_tokens ?? u.cacheHitTokens ?? u.cachedTokens
+      ?? u.cacheReadTokens ?? u.cachedInputTokens ?? u.cacheReadInputTokens ?? u.promptCacheHitTokens
+      ?? u.cache_read_input_tokens
+      ?? u.prompt_tokens_details?.cached_tokens ?? u.input_tokens_details?.cached_tokens
+      ?? u.inputTokenDetails?.cacheReadTokens, 0),
     real,
   };
 }
@@ -77,12 +91,20 @@ export function normalizeUsage(out) {
 /**
  * Build one ledger row. Pure — the caller appends it.
  *
+ * `model` / `provider` / `price` are optional: rows written before the billing feature have
+ * none of them, and a call whose model the host never revealed still counts tokens (it is
+ * simply `priced: false`, which the cost card reports as 「未定价」 rather than ¥0).
+ *
  * @param {object} input
  * @param {string} input.kind     proactive | im | dream | distill | chat | tool
  * @param {'auto'|'user'} input.trigger
  * @param {string} [input.prompt] the prompt text (used for the estimate fallback)
  * @param {string} [input.reply]  the model's text (estimated completion side)
  * @param {object} [input.usage]  whatever `normalizeUsage` produced
+ * @param {string} [input.model]  the model that actually served the call
+ * @param {string} [input.provider] its provider / route family
+ * @param {number} [input.cacheHitTokens] cached prompt tokens reported by the vendor
+ * @param {object} [input.price]  `resolvePrice()` result; null/absent leaves the row unpriced
  * @param {number} [input.nowMs]
  */
 export function buildUsageRow(input = {}) {
@@ -105,6 +127,10 @@ export function buildUsageRow(input = {}) {
   // collapsing it to 0 + 0 — otherwise the cap would think a real call cost nothing.
   const reportedTotal = num(usage?.totalTokens, 0);
   const totalTokens = Math.max(reportedTotal, promptTokens + completionTokens);
+  const cacheHitTokens = Math.max(0, Math.min(promptTokens, Math.floor(num(input.cacheHitTokens ?? usage?.cacheHitTokens, 0))));
+  const cost = input.price
+    ? computeCost({ promptTokens, completionTokens, totalTokens, cacheHitTokens }, input.price)
+    : null;
 
   return {
     at: new Date(nowMs).toISOString(),
@@ -117,6 +143,12 @@ export function buildUsageRow(input = {}) {
     estimated,
     blocked: false,
     note: str(input.note).slice(0, 200),
+    model: str(input.model).slice(0, 120),
+    provider: str(input.provider).slice(0, 60),
+    vendor: str(input.vendor).slice(0, 40),
+    cacheHitTokens,
+    cost,
+    priced: isCost(cost),
   };
 }
 
@@ -134,6 +166,12 @@ export function buildBlockedRow(input = {}) {
     estimated: false,
     blocked: true,
     note: str(input.note).slice(0, 200) || 'daily token cap reached',
+    model: str(input.model).slice(0, 120),
+    provider: str(input.provider).slice(0, 60),
+    vendor: str(input.vendor).slice(0, 40),
+    cacheHitTokens: 0,
+    cost: null,
+    priced: false,
   };
 }
 
@@ -162,11 +200,14 @@ export function summarizeUsage(rows, options = {}) {
   let user = 0;
   let blocked = 0;
   let estimatedCalls = 0;
+  let pricedCalls = 0;
+  let unpricedCalls = 0;
+  const cost = {};
 
   for (const row of list) {
     const kind = str(row.kind) || 'chat';
     const t = num(row.totalTokens, 0);
-    const bucket = byKind[kind] ?? { kind, calls: 0, totalTokens: 0, blocked: 0, estimated: 0 };
+    const bucket = byKind[kind] ?? { kind, calls: 0, totalTokens: 0, blocked: 0, estimated: 0, cost: {} };
     if (row.blocked) {
       bucket.blocked += 1;
       blocked += 1;
@@ -180,6 +221,16 @@ export function summarizeUsage(rows, options = {}) {
       if (row.trigger === 'auto') auto += t;
       else user += t;
       if (row.estimated) estimatedCalls += 1;
+      // Cost coverage is tracked separately from tokens: a row can carry real token counts
+      // and still be unpriced (no catalog rule for that model), and those two facts must not
+      // be conflated in a panel that claims to show spend.
+      if (!lacksTokenSplit(row) && isCost(row.cost)) {
+        pricedCalls += 1;
+        addCost(bucket.cost, row.cost);
+        addCost(cost, row.cost);
+      } else {
+        unpricedCalls += 1;
+      }
     }
     byKind[kind] = bucket;
   }
@@ -196,6 +247,10 @@ export function summarizeUsage(rows, options = {}) {
     estimatedCalls,
     /** True when *any* number above came from the estimator rather than the host. */
     hasEstimates: estimatedCalls > 0,
+    /** Spend by currency, e.g. `{ CNY: 1.23, USD: 0.02 }`. Empty when nothing is priced. */
+    cost,
+    pricedCalls,
+    unpricedCalls,
     byKind: Object.values(byKind).sort((a, b) => b.totalTokens - a.totalTokens),
   };
 }
@@ -277,11 +332,26 @@ export async function readUsageRows(usagePath) {
   try {
     const raw = await readFile(usagePath, 'utf8');
     const out = [];
+    const messages = new Map();
     for (const line of raw.split(/\r?\n/)) {
       if (!line.trim()) continue;
       try {
         const row = JSON.parse(line);
-        if (row && typeof row === 'object') out.push(row);
+        if (!row || typeof row !== 'object') continue;
+        if (row.type === 'usage-attribution') {
+          const prior = messages.get(row.messageId);
+          if (prior) Object.assign(prior, { kind: row.kind, trigger: row.trigger, note: row.note });
+          continue;
+        }
+        if (row.messageId && !row.blocked) {
+          const prior = messages.get(row.messageId);
+          if (prior) {
+            if (prior.kind === 'chat' && row.kind !== 'chat') Object.assign(prior, row);
+            continue;
+          }
+          messages.set(row.messageId, row);
+        }
+        out.push(row);
       } catch {
         // skip a torn line
       }
@@ -294,16 +364,20 @@ export async function readUsageRows(usagePath) {
 }
 
 /**
- * Compact an old ledger so it does not grow forever.
- * Keeps the most recent `keepDays` of rows; returns how many were dropped.
+ * Optional manual compaction utility — NOT run automatically. Retention is permanent by
+ * default (the ledger is append-only); this is only for an explicit "compact" action.
+ * `keepDays <= 0` means keep everything; a positive value keeps that recent window.
  */
-export function pruneUsageRows(rows, { nowMs = Date.now(), keepDays = 90, tzOffsetMinutes = 480 } = {}) {
-  const cutoff = Number(nowMs) - Math.max(1, num(keepDays, 90)) * DAY_MS;
-  const kept = (Array.isArray(rows) ? rows : []).filter((r) => {
+export function pruneUsageRows(rows, { nowMs = Date.now(), keepDays = 0, tzOffsetMinutes = 480 } = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  const days = Math.floor(num(keepDays, 0));
+  if (days <= 0) return { rows: list, dropped: 0, keepDays: 0 };
+  const cutoff = Number(nowMs) - days * DAY_MS;
+  const kept = list.filter((r) => {
     const t = Date.parse(str(r?.at));
     return !Number.isFinite(t) || t >= cutoff;
   });
-  return { rows: kept, dropped: (Array.isArray(rows) ? rows.length : 0) - kept.length, keepDays };
+  return { rows: kept, dropped: list.length - kept.length, keepDays: days };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0)));
@@ -442,13 +516,17 @@ export function extractLatestAssistantUsage(pageOrRecords, opts = {}) {
     assistantCount += 1;
     const data = ev.data && typeof ev.data === 'object' ? ev.data : ev;
     const message = data.message && typeof data.message === 'object' ? data.message : data;
-    const messageId = str(message?.id || data.id || rec?.seq || '');
+    // seq is useful for polling but not globally unique enough for a billing key.
+    const billingMessageId = str(message?.id || data.messageId || data.message_id || ev.messageId).trim();
+    const model = str(data.model ?? message.model ?? message.source?.model ?? data.modelId);
+    const provider = str(data.provider ?? message.provider ?? message.source?.provider ?? data.providerId);
+    const messageId = billingMessageId || str(data.id || rec?.seq || '');
     const text = plainText(message?.content ?? data?.content).trim();
-    const rawUsage = data.usage && typeof data.usage === 'object' ? data.usage : null;
+    const rawUsage = data.usage ?? message.usage ?? data.tokenUsage ?? message.tokenUsage ?? null;
     const usage = normalizeUsage(rawUsage ? { usage: rawUsage } : null);
-    best = { messageId, text, rawUsage, usage, assistantCount };
+    best = { messageId, billingMessageId, model, provider, text, rawUsage, usage, assistantCount };
     if (isToastWorthyReply(text, { rejectTexts })) {
-      bestWorthy = { messageId, text, rawUsage, usage, assistantCount };
+      bestWorthy = { messageId, billingMessageId, model, provider, text, rawUsage, usage, assistantCount };
     }
   }
   if (!best) return { messageId: '', text: '', rawUsage: null, usage: normalizeUsage(null), assistantCount: 0 };

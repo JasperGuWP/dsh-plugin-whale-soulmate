@@ -1,15 +1,35 @@
 // Token accounting: today's spend, the 7-day trend, and the editable daily cap.
+// The billing sub-route feeds the cost card above the input and stays intentionally cheap.
 
 import { jsonOut } from '../http-plumbing.mjs';
 import { errMsg } from '../small-utils.mjs';
 
 export function usageRoutes({ usage }) {
-  const { getUsageSnapshot, setUsageConfig } = usage;
+  const { getUsageSnapshot, getBillingSnapshot, getRangeBill, getTurnCost, setUsageConfig } = usage;
   return [
     {
       method: 'GET',
       paths: ['/dsh-soulmate/api/usage'],
       handler: async () => jsonOut(200, await getUsageSnapshot()),
+    },
+    {
+      method: 'GET',
+      paths: ['/dsh-soulmate/api/usage/billing'],
+      handler: async () => jsonOut(200, await getBillingSnapshot()),
+    },
+    {
+      method: 'GET',
+      paths: ['/dsh-soulmate/api/usage/turn-cost'],
+      handler: async ({ query }) => jsonOut(200, await getTurnCost?.(query.get('messageId') || '') || { ok: true, found: false }),
+    },
+    {
+      // Date-range search: ?from=YYYY-MM-DD&to=YYYY-MM-DD&provider=&model= (all optional).
+      method: 'GET',
+      paths: ['/dsh-soulmate/api/usage/range'],
+      handler: async ({ query }) => jsonOut(200, await getRangeBill({
+        from: query.get('from') || '', to: query.get('to') || '',
+        provider: query.get('provider') || '', model: query.get('model') || '',
+      })),
     },
     {
       method: 'POST',

@@ -118,6 +118,7 @@ export function imTools({
             if (waited?.ok && text) {
               return {
                 text,
+                billingMessageId: waited.billingMessageId, model: waited.model, provider: waited.provider,
                 usage: waited.rawUsage || (waited.usage?.real ? {
                   inputTokens: waited.usage.promptTokens,
                   outputTokens: waited.usage.completionTokens,
