@@ -90,7 +90,7 @@ test('pet skins: optional catalog is downloadable until installed, then becomes 
     assert.equal(installed.ok, true);
     assert.equal(installed.installed, true);
     assert.equal(fetches, 1);
-    assert.equal(fetchedUrl, 'https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/download/pet-packs-v2/pet-testskin.tar.gz');
+    assert.equal(fetchedUrl, 'https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/download/pet-packs-v3/pet-testskin.tar.gz');
     assert.equal(JSON.parse(await readFile(join(root, 'cache', 'pet-skins', 'pet-testskin', 'pet.json'), 'utf8')).displayName, '测试皮肤');
 
     const after = await catalog();

@@ -10,7 +10,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RELEASE_TAG = process.env.PET_PACK_RELEASE_TAG || 'pet-packs-v2';
+const RELEASE_TAG = process.env.PET_PACK_RELEASE_TAG || 'pet-packs-v3';
 const OUTPUT = process.env.PET_PACK_OUT || join(ROOT, '..', 'output', RELEASE_TAG);
 const FFMPEG = process.env.FFMPEG || 'ffmpeg';
 const execFileAsync = promisify(execFile);

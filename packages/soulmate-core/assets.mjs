@@ -24,7 +24,7 @@ export const PET_SKINS = { 'winterboy-chibi': PET_WINTERBOY_CHIBI_DIR, hanfu: PE
 /** Assets root: extra pet-<id>/ packs copied here are discovered at request time. */
 export const PET_ASSETS_ROOT = fileURLToPath(new URL('../../assets/', import.meta.url));
 /** Optional packs are published as GitHub Release assets, never as npm payload. */
-export const PET_PACK_RELEASE_TAG = 'pet-packs-v2';
+export const PET_PACK_RELEASE_TAG = 'pet-packs-v3';
 export const PET_PACK_BASE_URL = 'https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/download/' + PET_PACK_RELEASE_TAG + '/';
 /**
  * Downloadable skin registry. `bytes` and `sha256` are filled by
@@ -35,8 +35,8 @@ export const PET_DOWNLOADABLE_SKINS = Object.freeze({
   'blue-winter': {
     label: '蓝色冬装',
     filename: 'pet-blue-winter.tar.gz',
-    bytes: 8504827,
-    sha256: 'f9a0bacff7c39634aacdaedcd521cb167a4e64ac1688514744935e4236c6cefe',
+    bytes: 8632950,
+    sha256: 'ba446b840d241ba133877bede92bf415256da3a15d85a56c05b6ee72a08b6952',
   },
   'butler-cool': {
     label: '高冷眼镜执事',
