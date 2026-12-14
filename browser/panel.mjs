@@ -514,15 +514,15 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
         }
       }
 
-      async function selectBundledLook(look) {
+      async function selectBundledLook(look, force = false) {
         if (!look || !look.id) return
-        if (skinBusy) return
-        setSkinBusy(true)
+        if (skinBusy || (force && !look.downloadable)) return
+        setSkinBusy(force ? 'refresh' : 'select')
         setSpriteNote('切换形象…')
         try {
-          if (look.downloadable && look.installed === false) {
-            setSpriteNote('首次使用，正在从 GitHub Release 下载皮肤包…')
-            const installed = await api('pet/skins/install', { id: look.id })
+          if (look.downloadable && (force || look.installed === false)) {
+            setSpriteNote(force ? '正在重新下载并校验皮肤包…' : '首次使用，正在从 GitHub Release 下载皮肤包…')
+            const installed = await api('pet/skins/install', { id: look.id, force })
             if (!installed || installed.ok === false) {
               throw new Error((installed && installed.error) || '皮肤包下载失败')
             }
@@ -531,6 +531,11 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
               setSkinList(catalog.skins)
             }
           }
+          // Refresh the files only. Keep uploaded avatars and unsaved appearance settings.
+          if (force) {
+            setSpriteNote('已重新下载并校验「' + (look.label || look.id) + '」')
+            return
+          }
           // Drop uploaded sticker so the bundled frame shows through.
           try { await deleteSprite(draft.gender) } catch (_) { /* ignore */ }
           const url = String(look.preview || '') + (String(look.preview || '').includes('?') ? '&' : '?') + 'v=' + Date.now()
@@ -538,7 +543,7 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
           patchPet({ skin: look.id, skinAuto: false })
           setSpriteNote('已切换：' + (look.label || look.id) + '（桌宠皮肤已同步）')
         } catch (err) {
-          setSpriteNote('切换失败：' + (err && err.message ? err.message : String(err)))
+          setSpriteNote((force ? '重新下载失败，原皮肤未更改。' : '切换失败：') + (err && err.message ? err.message : String(err)))
         } finally {
           setSkinBusy(false)
         }

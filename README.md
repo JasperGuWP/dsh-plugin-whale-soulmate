@@ -241,6 +241,8 @@ dsh --patch ./cordis.patch.yml
 
 默认内置「汉风 · 襦裙」和「Q版 · 冬装男孩」，不联网即可使用。其余皮肤选中后从 [`pet-packs-v3` GitHub Release](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/tag/pet-packs-v3) 下载（大小 + SHA-256 校验），缓存于 `<soulmate home>/cache/pet-skins/pet-<皮肤id>`，之后离线可用。
 
+需要修复本地皮肤时，打开「称呼与形象」→「形象与桌面小伙伴」，选中可下载的皮肤，点击「重新下载皮肤」。校验通过后预览和桌宠会自动刷新。下载或校验失败时保留原文件。内置皮肤和自行导入的皮肤不显示此按钮。
+
 网络不可用时可手动装皮肤（插件每次请求都会扫描 `assets/pet-*/pet.json`）：
 
 ```bash
@@ -470,6 +472,8 @@ dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate
 Install the **tarball or package name**, not a directory. Restart dsh (node half is not hot-reloadable).
 
 Optional skins are fetched from the [`pet-packs-v3` GitHub Release](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/tag/pet-packs-v3) and cached at `<soulmate home>/cache/pet-skins/pet-<skin-id>`. For offline/manual installs, `node install-skin.mjs <asset-folder> --id <skin-id>` copies a normal pack into the installed plugin; skins are discovered per request and listed in the panel dropdowns.
+
+To repair a downloadable skin, select it under **称呼与形象 → 形象与桌面小伙伴** and click **重新下载皮肤**. The preview and pet refresh after verification. A failed download or checksum leaves the previous files in place.
 
 ```bash
 dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#<sha>

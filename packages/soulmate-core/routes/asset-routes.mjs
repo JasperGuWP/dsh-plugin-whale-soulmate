@@ -165,6 +165,7 @@ export function assetRoutes({
   downloads = PET_DOWNLOADABLE_SKINS,
   fetchImpl = globalThis.fetch,
   packRoot,
+  petSkinRevisions = new Map(),
 }) {
   // Retired skins fold into the default shipped skin so stale saved configs keep
   // working; anything else still fails loud (traversal-proof whitelist).
@@ -172,12 +173,14 @@ export function assetRoutes({
   const skinId = (id) => (skins[id] || !retired.has(id) ? id : 'winterboy-chibi');
   const cacheRoot = packRoot || (home?.rootDir ? join(home.rootDir, 'cache', 'pet-skins') : join(skinsRoot, '.pet-skins-cache'));
   const installs = new Map();
+  const frameVersion = (id) => petSkinRevisions.has(id) ? '&v=' + petSkinRevisions.get(id) : '';
 
   const cachedSkinDir = async (id) => {
     if (!PET_SKIN_ID.test(id)) return undefined;
     const dir = join(cacheRoot, 'pet-' + id);
     try {
-      await access(join(dir, 'pet.json'));
+      const manifest = JSON.parse(await readFile(join(dir, 'pet.json'), 'utf8'));
+      if (!manifest?.states?.idle) return undefined;
       const spec = downloads[id];
       if (!spec) return dir;
       // Release assets are immutable. Keep the verified archive digest beside the
@@ -205,13 +208,12 @@ export function assetRoutes({
     try { await access(join(dir, 'pet.json')); return dir; } catch { return undefined; }
   };
 
-  const installSkin = async (id) => {
+  const installSkin = async (id, force = false) => {
     const key = String(id || '').trim();
-    if (!PET_SKIN_ID.test(key) || !downloads[key]) {
+    if (!PET_SKIN_ID.test(key) || !Object.hasOwn(downloads, key)) {
       throw new PackInstallError(400, 'unknown downloadable pet skin');
     }
-    const existing = await cachedSkinDir(key);
-    if (existing) return { id: key, label: downloads[key].label };
+    if (!force && await cachedSkinDir(key)) return { id: key, label: downloads[key].label };
     if (installs.has(key)) return installs.get(key);
     const job = (async () => {
       const spec = downloads[key];
@@ -224,7 +226,7 @@ export function assetRoutes({
         const packDir = join(temp, 'pet-' + key);
         try {
           const manifest = JSON.parse(await readFile(join(packDir, 'pet.json'), 'utf8'));
-          if (!manifest || typeof manifest !== 'object') throw new Error('empty manifest');
+          if (!manifest?.states?.idle) throw new Error('missing idle state');
         } catch {
           throw new PackInstallError(400, '皮肤包缺少有效的 pet.json');
         }
@@ -234,19 +236,23 @@ export function assetRoutes({
           sha256: String(spec.sha256).toLowerCase(),
         }) + '\n');
         const target = join(cacheRoot, 'pet-' + key);
+        // Keep the backup outside temp so even a failed rollback preserves the old files.
+        const backup = temp + '-previous';
+        let moved = false;
+        try {
+          await rename(target, backup);
+          moved = true;
+        } catch (err) {
+          if (err.code !== 'ENOENT') throw err;
+        }
         try {
           await rename(packDir, target);
         } catch (err) {
-          // A concurrent installer may have won the race. Re-check instead of
-          // deleting a valid cache directory.
-          const valid = await cachedSkinDir(key);
-          if (!valid) {
-            // Older releases did not write .pack.json. Once the replacement is
-            // fully verified, swap out that stale directory and retry atomically.
-            await rm(target, { recursive: true, force: true });
-            await rename(packDir, target);
-          }
+          if (moved) await rename(backup, target);
+          throw err;
         }
+        petSkinRevisions.set(key, Math.max(Date.now(), (petSkinRevisions.get(key) || 0) + 1));
+        if (moved) await rm(backup, { recursive: true, force: true }).catch(() => {});
       } finally {
         await rm(temp, { recursive: true, force: true });
       }
@@ -407,7 +413,7 @@ export function assetRoutes({
           entries.push({
             id,
             label: String(manifest.displayName || id),
-            preview: '/dsh-soulmate/api/pet/frame?id=pet-idle-01&skin=' + encodeURIComponent(id),
+            preview: '/dsh-soulmate/api/pet/frame?id=pet-idle-01&skin=' + encodeURIComponent(id) + frameVersion(id),
             installed,
             downloadable: Boolean(downloads[id]),
           });
@@ -445,11 +451,10 @@ export function assetRoutes({
     {
       method: 'POST',
       paths: ['/dsh-soulmate/api/pet/skins/install'],
-      // First use of an optional skin: download the GitHub Release archive,
-      // verify size + SHA-256, extract safely, then atomically move it into cache.
+      // A manual refresh bypasses the cache check, never the size and digest checks.
       handler: async ({ body }) => {
         try {
-          const result = await installSkin(body?.id);
+          const result = await installSkin(body?.id, body?.force === true);
           return jsonOut(200, { ok: true, ...result, installed: true });
         } catch (err) {
           const status = err instanceof PackInstallError ? err.status : 500;
@@ -484,7 +489,7 @@ export function assetRoutes({
           if (typeof st.blink === 'string') ids.add(st.blink); // wakeTo/releaseTo are state names, not frames
         }
         const frameUrls = {};
-        for (const id of ids) frameUrls[id] = '/dsh-soulmate/api/pet/frame?id=' + encodeURIComponent(id) + '&skin=' + encodeURIComponent(skin);
+        for (const id of ids) frameUrls[id] = '/dsh-soulmate/api/pet/frame?id=' + encodeURIComponent(id) + '&skin=' + encodeURIComponent(skin) + frameVersion(skin);
         // Transparent-video pipeline: only SHIPPED files enter the manifest, so the
         // browser never requests a 404. No assets → both maps stay {} (dormant).
         const videoUrls = {};

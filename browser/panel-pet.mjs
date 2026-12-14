@@ -70,6 +70,7 @@ function lookPetCard({
   // Dynamic catalog from /api/pet/skins when available; bundled list is the fallback.
   const lookList = (looks && looks.length) ? looks : BUNDLED_LOOKS
   const currentSkin = petDraft.skin || (lookList[0] && lookList[0].id) || 'winterboy-chibi'
+  const currentLook = lookList.find((item) => item.id === currentSkin)
   const customSrc = draft.appearance.customSpriteUrl
   const isUpload = !!(draft.appearance.spriteIsUpload && customSrc)
   // 预览/头像跟随当前皮肤:自定义上传图优先;否则皮肤静帧;开启动画时播 idle 视频。
@@ -83,7 +84,7 @@ function lookPetCard({
   const skinOptions = lookList.map((s) => h('option', { key: s.id, value: s.id },
     (s.label || s.id) + (s.installed === false ? '（首次下载）' : '')))
   // A saved skin missing from the catalog still renders as a selectable option.
-  if (!lookList.some((s) => s.id === currentSkin)) {
+  if (!currentLook) {
     skinOptions.unshift(h('option', { key: currentSkin, value: currentSkin }, currentSkin))
   }
   return h('div', { key: 'lookpet', className: 'sm-panel-card' }, [
@@ -102,6 +103,13 @@ function lookPetCard({
             else patchPet({ skin: id, skinAuto: false })
           },
         }, skinOptions)),
+        currentLook && currentLook.downloadable ? h('button', {
+          key: 'redownload', type: 'button', className: 'sm-panel-btn primary',
+          disabled: !!skinBusy,
+          title: '重新下载「' + (currentLook.label || currentSkin) + '」，通过校验后替换本地缓存',
+          onClick: () => selectBundledLook(currentLook, true),
+        }, skinBusy === 'refresh' ? '正在下载…' : '重新下载皮肤') : null,
+        spriteNote ? h('p', { key: 'status', role: 'status', className: 'sm-panel-muted' }, spriteNote) : null,
         h('label', { key: 'on' }, [
           h('input', {
             key: 'i', type: 'checkbox', checked: !!petDraft.enabled,
@@ -132,12 +140,11 @@ function lookPetCard({
         })),
         h('button', {
           key: 'restore', type: 'button', className: 'sm-panel-btn',
+          disabled: !!skinBusy,
           onClick: () => restoreDefaultSprite(),
         }, '恢复默认'),
-        h('p', { key: 'tip', className: 'sm-panel-muted' },
-          spriteNote || '选已有形象会同步页内头像与桌面小伙伴皮肤；「恢复默认」按性别回到默认静图与皮肤。'),
-        null,
-        null,
+        !spriteNote ? h('p', { key: 'tip', className: 'sm-panel-muted' },
+          '选已有形象会同步页内头像与桌面小伙伴皮肤。「恢复默认」按性别回到默认静图与皮肤。') : null,
       ]),
     ]),
   ])

@@ -160,7 +160,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       }
       function petCfgOf(snap) {
         const p = snap && snap.config && snap.config.pet
-        return p && p.enabled ? p : null
+        return p && p.enabled ? { ...p, skinRevision: snap.petSkinRevision } : null
       }
       // 素材原生朝向按 state 声明(video.faces,缺省 left):镜像条件随之反转,
       // 否则原生朝右的 run 视频向左移动时不镜像=倒着跑。
@@ -472,7 +472,10 @@ const { createPetBubble } = require('./pet-bubble.mjs')
         }
         // Switching skin in the settings page must actually swap the frames; without
         // this the running sprite kept the pack it was started with until a reload.
-        if (cfg && pet && (cfg.skin || 'winterboy-chibi') !== (pet.cfg.skin || 'winterboy-chibi') && !petStarting) {
+        if (cfg && pet && !petStarting && (
+          (cfg.skin || 'winterboy-chibi') !== (pet.cfg.skin || 'winterboy-chibi')
+          || cfg.skinRevision !== pet.cfg.skinRevision
+        )) {
           petStarting = true
           const previous = pet
           stopPet()

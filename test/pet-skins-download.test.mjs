@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { assetRoutes } from '../packages/soulmate-core/routes/asset-routes.mjs';
+import { personaRoutes } from '../packages/soulmate-core/routes/persona-routes.mjs';
 
 const body = (out) => JSON.parse(out.body);
 
@@ -113,6 +114,65 @@ test('pet skins: optional catalog is downloadable until installed, then becomes 
     assert.equal(repaired.ok, true);
     assert.equal(fetches, 2, 'stale cache is replaced once');
     assert.equal((await catalog()).skins.find((s) => s.id === 'testskin').installed, true);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('pet skins: explicit refresh repairs a valid-looking cache and preserves it on failure', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'sm-skin-refresh-'));
+  try {
+    const archive = archiveFor();
+    let fetches = 0;
+    let response = archive;
+    const petSkinRevisions = new Map();
+    const routes = assetRoutes({
+      home: { rootDir: root }, skinsRoot: join(root, 'assets'), petSkinRevisions,
+      downloads: { testskin: {
+        label: '测试皮肤', filename: 'pet-testskin.tar.gz', bytes: archive.length,
+        sha256: createHash('sha256').update(archive).digest('hex'),
+      } },
+      fetchImpl: async () => {
+        fetches++;
+        if (!response) throw new Error('offline');
+        return responseFor(response);
+      },
+    });
+    const state = personaRoutes({
+      service: {}, memory: {}, petSkinRevisions,
+      getSummary: async () => ({ config: { pet: { skin: 'testskin' } } }),
+    }).find(r => r.paths.includes('/dsh-soulmate/api/state')).handler;
+    const route = name => routes.find(r => r.paths.includes('/dsh-soulmate/api/pet/' + name)).handler;
+    const install = (force, id = 'testskin') => route('skins/install')({ body: { id, force } }).then(body);
+    const frame = async () => body(await route('manifest')({ query: new URLSearchParams('skin=testskin') })).frameUrls['pet-idle-01'];
+    const dir = join(root, 'cache', 'pet-skins', 'pet-testskin');
+    const png = join(dir, 'pet-idle-01.png');
+    assert.equal((await install(true, 'hanfu')).ok, false);
+    assert.equal((await install(false)).ok, true);
+    const original = await frame();
+    await writeFile(png, 'broken');
+    await install('true');
+    assert.equal(fetches, 1, 'only boolean true bypasses the cache');
+    const results = await Promise.all([install(true), install(true)]);
+    assert.ok(results.every(x => x.ok));
+    assert.equal(fetches, 2, 'concurrent refreshes share one download');
+    assert.equal(await readFile(png, 'utf8'), 'not-a-real-png');
+    const refreshed = await frame();
+    assert.notEqual(refreshed, original);
+    assert.ok(refreshed.endsWith('&v=' + body(await state()).petSkinRevision));
+    const damaged = Buffer.from(archive);
+    damaged[0] ^= 1;
+    for (response of [damaged, null]) {
+      assert.equal((await install(true)).ok, false);
+      assert.equal(await readFile(png, 'utf8'), 'not-a-real-png');
+      assert.equal(await frame(), refreshed);
+    }
+    await writeFile(join(dir, 'pet.json'), '{');
+    const catalog = body(await route('skins')({}));
+    assert.equal(catalog.skins.find(s => s.id === 'testskin').downloadable, true);
+    response = archive;
+    assert.equal((await install(true)).ok, true);
+    assert.notEqual(await frame(), refreshed);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -42,6 +42,7 @@ function makeReact(seed = {}) {
   let stateSlot = 0;
   let refSlot = 0;
   return {
+    resetRender: () => { stateSlot = 0; refSlot = 0; },
     createElement: (type, props, ...kids) => ({ type, props: props || {}, kids }),
     useState: (init) => {
       const i = stateSlot++;
@@ -59,10 +60,11 @@ function makeReact(seed = {}) {
   };
 }
 
-async function loadBundle() {
+async function loadBundle(fetch) {
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8');
   let def;
   vm.runInNewContext(source, {
+    fetch,
     window: { __ModuleLoader__: { load: (d) => { def = d; } } },
     console,
   }, { filename: 'client.js' });
@@ -96,11 +98,45 @@ function mountMainComponent(mod, React) {
   return slotsService.page;
 }
 
+test('render: redownload acts only on the selected optional skin and keeps the uploaded avatar', async () => {
+  const calls = [];
+  const skin = { id: 'blue-winter', label: '蓝色冬装', downloadable: true, installed: true };
+  const def = await loadBundle(async (path, init) => {
+    calls.push([path, init.body && JSON.parse(init.body)]);
+    return { text: async () => JSON.stringify({ ok: true, skins: [skin] }) };
+  });
+  const draft = { ...DRAFT, appearance: { ...DRAFT.appearance, spriteIsUpload: true }, pet: { ...DRAFT.pet, skin: skin.id } };
+  const React = makeReact({ 2: draft, 6: 'identity', 8: [skin] });
+  const Page = mountMainComponent(def.factory(() => React), React);
+  const render = () => { React.resetRender(); return Page({}); };
+  function button(el) {
+    if (el?.props?.key === 'redownload') return el;
+    for (const child of (Array.isArray(el) ? el : el?.kids || [])) {
+      const match = button(child);
+      if (match) return match;
+    }
+  }
+  const action = button(render());
+  assert.equal(action.kids[0], '重新下载皮肤');
+  calls.length = 0; // Exclude the initial state request made when mounting the panel.
+  const done = action.props.onClick();
+  assert.equal(button(render()).props.disabled, true);
+  await done;
+  assert.deepEqual(calls, [
+    ['/dsh-soulmate/api/pet/skins/install', { id: 'blue-winter', force: true }],
+    ['/dsh-soulmate/api/pet/skins', undefined],
+  ]);
+  assert.match(JSON.stringify(render()), /已重新下载并校验/);
+  assert.equal(button(render()).props.disabled, false);
+  draft.pet.skin = 'hanfu';
+  assert.equal(button(render()), undefined);
+});
+
 test('render: the settings page renders its populated state without a ReferenceError', async () => {
   const def = await loadBundle();
 
   // Panel state slot order (see SoulmatePanelPage): 0 snap, 1 engine, 2 draft, 3 error,
-  // 4 busy, 5 note, 6 tab, 7 graph, 8 spriteNote, 9 proStatus. Seed the ones the cards
+  // 4 busy, 5 note, 6 tab, 7 spriteNote, 8 skinList, 9 skinBusy, 10 proStatus. Seed the ones the cards
   // read so the render walks the real tab bodies instead of the placeholder early return.
   // Every tab is rendered: only the visible one used to be exercised by hand, and the
   // rhythm tab is exactly where `proDraft` went missing.

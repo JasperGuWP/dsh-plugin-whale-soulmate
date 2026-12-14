@@ -8,14 +8,15 @@ import { GENDER_PET_SKIN } from '../assets.mjs';
 import { jsonOut, statusOf } from '../http-plumbing.mjs';
 import { errMsg } from '../small-utils.mjs';
 
-export function personaRoutes({ home, service, memory, getSummary, evolveOrReset, startPersonaQuiz, runBootGreetingWithRetry, refreshPresence, warn, petWindowStatus }) {
+export function personaRoutes({ home, service, memory, getSummary, evolveOrReset, startPersonaQuiz, runBootGreetingWithRetry, refreshPresence, warn, petWindowStatus, petSkinRevisions }) {
   // enrichSafe lives on the memory runtime, not on the public ctx.soulmate surface.
   const { interact, evolvePersona } = service;
   const { enrichSafe } = memory;
   const stateOut = async () => {
     const summary = await getSummary();
     const petWindow = typeof petWindowStatus === 'function' ? petWindowStatus() : null;
-    return petWindow ? { ...summary, petWindow } : summary;
+    const revision = petSkinRevisions?.get(summary.config?.pet?.skin);
+    return { ...summary, ...(petWindow && { petWindow }), ...(revision && { petSkinRevision: revision }) };
   };
   return [
     { method: 'GET', paths: ['/dsh-soulmate/api/state'], handler: async () => jsonOut(200, await stateOut()) },

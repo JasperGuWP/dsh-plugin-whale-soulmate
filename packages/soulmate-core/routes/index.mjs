@@ -18,13 +18,15 @@ import { petRoutes } from './pet-routes.mjs';
 import { neuronRoutes } from './neuron-routes.mjs';
 
 export function buildRoutes(deps) {
+  // The page and desktop window poll the same state. Revisions are per instance.
+  const petSkinRevisions = new Map();
   return [
-    ...personaRoutes(deps),
+    ...personaRoutes({ ...deps, petSkinRevisions }),
     ...soulShareRoutes(deps),
     ...memoryRoutes(deps),
     ...usageRoutes(deps),
     ...proactiveRoutes(deps),
-    ...assetRoutes(deps),
+    ...assetRoutes({ ...deps, petSkinRevisions }),
     ...extensionRoutes(deps),
     ...cloudRoutes(deps),
     ...eventRoutes(deps),
