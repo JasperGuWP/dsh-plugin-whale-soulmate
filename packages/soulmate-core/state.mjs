@@ -79,6 +79,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     billing: {
       enabled: true,
       showCard: true,
+      autoSync: true,
       displayCurrency: 'CNY',
       prices: [],
     },

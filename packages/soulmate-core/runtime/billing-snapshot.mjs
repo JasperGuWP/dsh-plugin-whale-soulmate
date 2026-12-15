@@ -33,7 +33,7 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
     if (cache?.key === key) return cache.promise;
     const promise = (async () => {
       const rows = info ? await readUsageRows(home.usagePath) : [];
-      const catalog = buildCatalog(cfg.billing.prices);
+      const catalog = buildCatalog(cfg.billing.prices, cfg.billing.official);
       const vendors = new Map();
       const lookup = id => {
         if (!vendors.has(id)) vendors.set(id, vendorOf?.(id) || '');

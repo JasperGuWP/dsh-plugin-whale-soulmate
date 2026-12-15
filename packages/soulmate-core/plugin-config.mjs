@@ -11,6 +11,7 @@ export function resolvePluginConfig(config) {
     homeDir: '',
     autoSync: true,
     syncIntervalSec: 300,
+    priceSyncHours: 6,
     proactive: true,
     proactiveIntervalSec: 120,
     imAutoPoll: true,
@@ -23,6 +24,9 @@ export function resolvePluginConfig(config) {
   if (typeof out.autoSync !== 'boolean') throw new Error('[soulmate] config.autoSync must be a boolean');
   if (!Number.isFinite(out.syncIntervalSec) || out.syncIntervalSec < 30) {
     throw new Error('[soulmate] config.syncIntervalSec must be a number >= 30');
+  }
+  if (!Number.isInteger(out.priceSyncHours) || out.priceSyncHours < 1 || out.priceSyncHours > 24) {
+    throw new Error('[soulmate] priceSyncHours must be an integer from 1 to 24');
   }
   // Host-level switch for the local scheduler. The on/off the *user* sees lives in
   // config.json `proactive.enabled`; this only lets an embedding host disable the timer.

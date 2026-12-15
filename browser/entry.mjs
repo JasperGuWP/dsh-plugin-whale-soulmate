@@ -89,8 +89,9 @@ const { SidebarBillingCard, TurnCostBadge } = require('./billing-card.mjs')
           name: 'conversation.chat.node',
           key: KIND,
         }, ChatSoulmateNode)))
-        disposers.push(slots.inject('conversation.chat.assistant-actions', () => slots.register({
-          name: 'conversation.chat.assistant-actions', id: 'soulmate-turn-cost', order: 40,
+        disposers.push(slots.inject('conversation.chat.turnTail', () => slots.register({
+          name: 'conversation.chat.turnTail', id: 'soulmate-turn-cost', order: 40,
+          select: sessionId => sessionId, inject: sessionId => ({ sessionId }),
         }, TurnCostBadge)))
 
         mountPanellist()

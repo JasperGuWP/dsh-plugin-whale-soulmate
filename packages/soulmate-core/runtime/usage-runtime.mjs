@@ -3,6 +3,8 @@
 // (config.usage.dailyAutoTokenCap). User-initiated calls are recorded but never refused.
 // Also owns the panel's usage snapshot and the host-model catalogue probe.
 
+import { createOfficialSync } from './official-sync.mjs';
+import { createWallet, readTurn, tariff } from './cost-detail.mjs';
 import { loadConfig, saveConfigAuto } from '../state.mjs';
 import {
   appendUsageRow,
@@ -21,7 +23,9 @@ import { createBillingRuntime } from './billing-runtime.mjs';
 import { errMsg, str } from '../small-utils.mjs';
 
 export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection, getProfileContext, ctx }) {
+  const sync = createOfficialSync({ home, cfg, warn });
   const loadUsageConfig = async () => {
+    await sync.ready;
     const conf = await loadConfig(home);
     const u = conf.usage ?? {};
     const cap = Number(u.dailyAutoTokenCap);
@@ -36,6 +40,8 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       billing: {
         enabled: b.enabled !== false,
         showCard: b.showCard !== false,
+        autoSync: b.autoSync !== false,
+        official: sync.read(),
         displayCurrency: ['CNY', 'USD'].includes(str(b.displayCurrency).toUpperCase())
           ? str(b.displayCurrency).toUpperCase()
           : 'CNY',
@@ -46,6 +52,15 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
 
   const billingRuntime = createBillingRuntime({ ctx, home, loadUsageConfig, getProfileContext, desktopSelection, pushEvent, warn });
   const { vendorOf, getBillingSnapshot, getRangeBill, getTurnCost } = billingRuntime;
+  const wallet = createWallet(ctx);
+  async function sidebarCost() {
+    const card = await getBillingSnapshot();
+    if (!card.enabled || !card.showCard) return card;
+    return { ...card, tariff: tariff(Date.now(), sync.read()), balance: await wallet.read() };
+  }
+  async function turnDetails(query) {
+    return readTurn(query, sessionController?.(), (await loadUsageConfig()).billing, vendorOf);
+  }
 
   /** Which route is the DSH conversation picker currently on (the fallback when a call cannot say). */
   const liveRoute = () => {
@@ -127,7 +142,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
     };
     const vendor = vendorOf(route.provider);
     const price = cfgUsage.billing.enabled
-      ? resolvePrice({ ...route, vendor }, { overrides: cfgUsage.billing.prices, atMs: Date.now() })
+      ? resolvePrice({ ...route, vendor }, { overrides: cfgUsage.billing.prices, official: cfgUsage.billing.official, atMs: Date.now() })
       : null;
     const row = buildUsageRow({
       kind, trigger, usage, vendor, price,
@@ -411,7 +426,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
         dailyAutoTokenCap: cfgUsage.cap,
         onCapReached: cfgUsage.onCapReached,
         keepDays: cfgUsage.keepDays,
-        billing: cfgUsage.billing,
+        billing: { ...cfgUsage.billing, sync: sync.status() },
       },
       today,
       sessionChat,
@@ -480,6 +495,10 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
         if (typeof b.enabled !== 'boolean') throw new Error('[soulmate] usage.billing.enabled must be a boolean');
         nextBilling.enabled = b.enabled;
       }
+      if (b.autoSync !== undefined) {
+        if (typeof b.autoSync !== 'boolean') throw new Error('usage.billing.autoSync must be boolean');
+        nextBilling.autoSync = b.autoSync;
+      }
       if (b.showCard !== undefined) {
         if (typeof b.showCard !== 'boolean') throw new Error('[soulmate] usage.billing.showCard must be a boolean');
         nextBilling.showCard = b.showCard;
@@ -536,8 +555,17 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       if (Object.keys(nextBilling).length) next.billing = nextBilling;
     }
     if (Object.keys(next).length) await saveConfigAuto(home, { usage: next });
-    return { ok: true, config: await loadUsageConfig() };
+    if (patch.billing?.autoSync === true) void sync.sync();
+    const config = await loadUsageConfig();
+    config.billing.sync = sync.status();
+    return { ok: true, config };
   }
 
-  return { meteredCall, listHostModels, oneShotLlm, kindBudget, getUsageSnapshot, getBillingSnapshot, getRangeBill, getTurnCost, dispose: billingRuntime.dispose, setUsageConfig, loadUsageConfig };
+  return { meteredCall, listHostModels, oneShotLlm, kindBudget, getUsageSnapshot, getBillingSnapshot, getRangeBill, getTurnCost,
+    startSync: sync.start, async syncPrices() {
+      await sync.sync(true);
+      const config = await loadUsageConfig();
+      return { ok: true, billing: { ...config.billing, sync: sync.status() } };
+    },
+    sidebarCost, turnDetails, dispose() { sync.dispose(); wallet.dispose(); billingRuntime.dispose(); }, setUsageConfig, loadUsageConfig };
 }

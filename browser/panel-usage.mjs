@@ -114,7 +114,7 @@ function usageCard(p) {
       key: 'billstats', priceRevision: u.billing.priceRevision,
     }) : null,
     u.billing?.enabled && cfg.billing ? hx(BillingPrices, {
-      key: 'prices', prices: cfg.billing.prices, onSaved: p.onPricesSaved,
+      key: 'prices', billing: cfg.billing, prices: cfg.billing.prices, onSaved: p.onPricesSaved,
     }) : null,
 
     Array.isArray(today.byKind) && today.byKind.length

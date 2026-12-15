@@ -80,7 +80,7 @@ export function createHostTurnBilling({ ctx, home, loadUsageConfig, vendorOf, ge
           const vendor = actualProvider ? vendorOf(actualProvider) : '';
           const cfg = await loadUsageConfig();
           const price = cfg.billing.enabled
-            ? resolvePrice({ model: actualModel, provider: actualProvider, vendor }, { overrides: cfg.billing.prices, atMs: Date.now() })
+            ? resolvePrice({ model: actualModel, provider: actualProvider, vendor }, { overrides: cfg.billing.prices, official: cfg.billing.official, atMs: Date.now() })
             : null;
           const row = {
             ...buildUsageRow({ kind: 'chat', trigger: 'user', usage, model: actualModel, provider: actualProvider, vendor, price }),
@@ -109,7 +109,7 @@ export function createHostTurnBilling({ ctx, home, loadUsageConfig, vendorOf, ge
       if (!saved) return null;
       const { billing } = await loadUsageConfig();
       if (!billing.enabled) return { ok: true, found: false, enabled: false };
-      const row = repriceRow(saved, { overrides: billing.prices, vendorOf });
+      const row = repriceRow(saved, { overrides: billing.prices, official: billing.official, vendorOf });
       return {
         ok: true,
         found: true,

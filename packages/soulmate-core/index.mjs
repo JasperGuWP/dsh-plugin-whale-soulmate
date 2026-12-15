@@ -127,7 +127,7 @@ export function apply(ctx, config = {}) {
   const desktopSelection = createDesktopModelSelection({ ctx, warn, sessionController });
   track(() => desktopSelection.dispose);
   const usage = createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection, getProfileContext, ctx });
-  track(() => usage.dispose);
+  track(() => { usage.startSync(); return usage.dispose; });
 
   chatHome = createChatHomeRuntime({
     home, ctx, sessionController, promptEngine, pushEvent, warn,

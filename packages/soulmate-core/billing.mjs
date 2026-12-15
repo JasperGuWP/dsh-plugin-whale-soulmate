@@ -78,7 +78,7 @@ export const DEFAULT_PRICE_CATALOG = Object.freeze([
   { id: 'aliyun-qwen4-max', vendor: 'aliyun', pattern: 'qwen4-max', currency: 'CNY', input: 10, output: 30, label: '百炼 Qwen4 Max' },
 
   // https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ — RMB API reference rates.
-  { ...deepseekSchedule, id: 'deepseek-v41-flash', pattern: '(^|/)deepseek-(v4(\\.1)?-)?flash(-1017|-vision-exp)?$',
+  { ...deepseekSchedule, id: 'deepseek-v41-flash', pattern: '(^|/)deepseek-(v4(\\.1)?-)?flash(-1017|-1214|-vision-exp)?$',
     input: 2, output: 8, cacheRead: 0.04, offPeak: { input: 1, output: 4, cacheRead: 0.02 }, label: 'DeepSeek V4.1 Flash（官方）' },
   { ...deepseekSchedule, id: 'deepseek-v4-pro', pattern: '(^|/)deepseek-v4-pro(-0813)?$',
     input: 9, output: 27, cacheRead: 0.30, offPeak: { input: 4.5, output: 13.5, cacheRead: 0.15 }, label: 'DeepSeek V4 Pro（官方）' },
@@ -205,7 +205,7 @@ export function isPriceEntry(entry) {
  * @param {object[]} [overrides]
  * @returns {{id:string, pattern:string, currency:string, input:number, output:number, cacheRead:number|null, label:string, source:'custom'|'builtin'}[]}
  */
-export function buildCatalog(overrides = []) {
+export function buildCatalog(overrides = [], official) {
   const custom = (Array.isArray(overrides) ? overrides : [])
     .filter(isPriceEntry)
     .map((entry, index) => ({
@@ -240,6 +240,18 @@ export function buildCatalog(overrides = []) {
     weekdaysOnly: entry.weekdaysOnly === true,
     source: 'builtin',
   }));
+  for (const rule of builtin) {
+    if (!rule.cnHolidays || !official) continue;
+    rule.holidays = official.holidays;
+    const rates = official.rates;
+    if (!rates) continue;
+    const model = rule.id === 'deepseek-v41-flash' ? rates.flash : rates.pro;
+    rule.peakWindows = rates.peakWindows;
+    rule.input = model.input;
+    rule.output = model.output;
+    rule.cacheRead = model.cacheRead;
+    rule.offPeak = model.offPeak;
+  }
   return [...custom, ...builtin];
 }
 
@@ -293,7 +305,7 @@ export function isPeakAt(rule, atMs) {
   }
   if (rule.cnHolidays) {
     const key = d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
-    if (cnBreaks.some(([start, end]) => key >= start && key <= end)) return false;
+    if ((rule.holidays?.[d.getUTCFullYear()] ?? cnBreaks).some(([start, end]) => key >= start && key <= end)) return false;
   }
   const hour = d.getUTCHours() + d.getUTCMinutes() / 60;
   return windows.some(([start, end]) => (start <= end ? hour >= start && hour < end : hour >= start || hour < end));
@@ -324,7 +336,7 @@ function ratesAt(rule, atMs) {
  * @returns {null | {id:string, currency:string, input:number, output:number, cacheRead:number|null, label:string, source:string, vendor:string, peak:boolean}}
  */
 export function resolvePrice(route = {}, options = {}) {
-  const catalog = Array.isArray(options.catalog) ? options.catalog : buildCatalog(options.overrides);
+  const catalog = Array.isArray(options.catalog) ? options.catalog : buildCatalog(options.overrides, options.official);
   const model = str(route.model).trim();
   if (!model) return null;
   const atMs = Number.isFinite(Number(options.atMs)) ? Number(options.atMs) : null;
@@ -403,11 +415,11 @@ export function hasMoney(totals) {
 
 // Use the original call time for peak pricing. A deleted override must not leave its
 // stale amount behind. Only rows without a model can rely on their saved amount.
-export function repriceRow(row, { catalog, overrides, vendorOf } = {}) {
+export function repriceRow(row, { catalog, overrides, official, vendorOf } = {}) {
   if (!row || row.blocked) return row;
   const vendor = str(row.vendor) || (row.provider && vendorOf ? str(vendorOf(row.provider)) : '');
   const price = row.model && row.model !== 'unknown'
-    ? resolvePrice({ ...row, vendor }, { catalog, overrides, atMs: Date.parse(row.at) }) : null;
+    ? resolvePrice({ ...row, vendor }, { catalog, overrides, official, atMs: Date.parse(row.at) }) : null;
   const cost = !row.model && !lacksTokenSplit(row) && isCost(row.cost)
     ? row.cost : computeCost(row, price);
   return { ...row, vendor, cost, priced: isCost(cost) };
@@ -432,7 +444,7 @@ export function aggregateBilling(rows, options = {}) {
   const untilMs = Number.isFinite(Number(options.untilMs)) ? Number(options.untilMs) : Infinity;
   const wantProvider = str(options.provider);
   const wantModel = str(options.model);
-  const catalog = Array.isArray(options.catalog) ? options.catalog : buildCatalog(options.overrides || []);
+  const catalog = Array.isArray(options.catalog) ? options.catalog : buildCatalog(options.overrides || [], options.official);
 
   const totals = {};
   const byProvider = new Map();

@@ -1,19 +1,10 @@
-// Cost summary in the sidebar footer.
-//
-// Why a card and not another settings tab: the existing 用量统计 page answers "how much did
-// she spend" only if you go looking. A cost meter is useful at the moment you are about to
-// send a long prompt or switch from a cheap model to an expensive one — i.e. while typing.
-// So this surface stays one line until clicked, and reads the cheap `/usage/billing`
-// endpoint (no session-event scan, no model-catalogue probe) on a slow poll.
-//
-// It renders nothing at all when billing is off or the endpoint has never answered, so an
-// older host that lacks the route simply shows no card instead of a broken one.
 const React = require('react')
 const h = React.createElement
 const { api } = require('./util.mjs')
 
 // The plugin keeps spending in the background (proactive turns, IM replies), so the card
 // refreshes on a short poll; the endpoint is the cheap one (ledger only, no session scan).
+const { Wallet, TurnCostBadge, money } = require('./cost-detail.mjs')
 const POLL_MS = 6_000
 
 function fmtMoney(amount, currency) {
@@ -95,7 +86,7 @@ function BillingCard({ sidebar = false } = {}) {
   const week = snap.week || {}
   const all = snap.all || {}
   const unpriced = Number(today.unpricedCalls) || 0
-  const label = totalsLine(today.totals)
+  const label = sidebar ? money(today.totals?.CNY ?? (today.calls ? null : 0)) : totalsLine(today.totals)
   const allLabel = totalsLine(all.totals)
 
   const head = h('button', {
@@ -125,10 +116,11 @@ function BillingCard({ sidebar = false } = {}) {
     h('span', { key: 'c', className: 'sm-cost-chev' + (open ? ' open' : '') }, '›'),
   ])
 
-  if (!open) return h('div', { className: 'sm-cost' + (sidebar ? ' sm-cost-sidebar' : '') }, head)
+  const wallet = sidebar && snap.tariff ? h(Wallet, { key: 'wallet', balance: snap.balance, tariff: snap.tariff }) : null
+  if (!open) return h('div', { className: 'sm-cost' + (sidebar ? ' sm-cost-sidebar' : '') }, wallet, head)
 
   return h('div', { className: 'sm-cost' + (sidebar ? ' sm-cost-sidebar' : '') }, [
-    head,
+    wallet, head,
     h('div', { key: 'body', className: 'sm-cost-body' }, [
       h('div', { key: 'sum', className: 'sm-cost-sum' }, [
         h('span', { key: 'd' }, '今天'),
@@ -145,43 +137,6 @@ function BillingCard({ sidebar = false } = {}) {
         : h('p', { key: 'none', className: 'sm-cost-note' }, '今天还没有可计费的调用。'),
     ]),
   ])
-}
-
-function TurnCostBadge({ messageId }) {
-  const [result, setResult] = React.useState(null)
-  React.useEffect(() => {
-    let alive = true
-    let generation = 0
-    let timer
-    const refresh = () => {
-      clearTimeout(timer)
-      const current = ++generation
-      let tries = 0
-      const load = async () => {
-        const data = await api('usage/turn-cost?messageId=' + encodeURIComponent(messageId))
-        if (!alive || current !== generation || !data || data.ok === false) return
-        if (data.enabled === false) { setResult(null); return }
-        if (data.found) { setResult(data); return }
-        if (++tries < 8) timer = setTimeout(load, 350)
-        else setResult(null)
-      }
-      if (messageId) load()
-    }
-    setResult(null)
-    refresh()
-    window.addEventListener('soulmate:prices-changed', refresh)
-    return () => {
-      alive = false
-      clearTimeout(timer)
-      window.removeEventListener('soulmate:prices-changed', refresh)
-    }
-  }, [messageId])
-  if (!result) return null
-  if (result.priced && result.cost) {
-    if (result.cost.currency !== 'CNY') return null
-    return h('span', { className: 'sm-turn-cost', title: '本回合参考费用' }, fmtMoney(result.cost.amount, result.cost.currency))
-  }
-  return h('span', { className: 'sm-turn-cost unpriced', title: '缺少输入输出明细或参考单价' }, '未定价')
 }
 
 function SidebarBillingCard() {

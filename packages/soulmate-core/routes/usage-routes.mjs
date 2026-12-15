@@ -15,12 +15,19 @@ export function usageRoutes({ usage }) {
     {
       method: 'GET',
       paths: ['/dsh-soulmate/api/usage/billing'],
-      handler: async () => jsonOut(200, await getBillingSnapshot()),
+      handler: async () => jsonOut(200, await (usage.sidebarCost || getBillingSnapshot)()),
     },
     {
       method: 'GET',
       paths: ['/dsh-soulmate/api/usage/turn-cost'],
-      handler: async ({ query }) => jsonOut(200, await getTurnCost?.(query.get('messageId') || '') || { ok: true, found: false }),
+      handler: async ({ query }) => {
+        if (query.has('sessionId') && query.has('from') && query.has('to')) {
+          return jsonOut(200, await usage.turnDetails({
+            sessionId: query.get('sessionId'), from: Number(query.get('from')), to: Number(query.get('to')),
+          }));
+        }
+        return jsonOut(200, await getTurnCost?.(query.get('messageId') || '') || { ok: true, found: false });
+      },
     },
     {
       // Date-range search: ?from=YYYY-MM-DD&to=YYYY-MM-DD&provider=&model= (all optional).
@@ -30,6 +37,11 @@ export function usageRoutes({ usage }) {
         from: query.get('from') || '', to: query.get('to') || '',
         provider: query.get('provider') || '', model: query.get('model') || '',
       })),
+    },
+    {
+      method: 'POST',
+      paths: ['/dsh-soulmate/api/usage/sync-prices'],
+      handler: async () => jsonOut(200, await usage.syncPrices()),
     },
     {
       method: 'POST',
