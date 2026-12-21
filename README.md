@@ -31,11 +31,13 @@
 形态：**Bundle 组合包**（npm 包，`dsh.bundle.patch`），双半侧 —— node（`index.js`）+ browser（`client.js`）。
 架构说明见 [`docs/DESIGN.md`](./docs/DESIGN.md)；版权与致谢见 [`NOTICE.md`](./NOTICE.md)。
 
+[新版功能与使用入口](#release-guide) · [快速安装](#快速安装) · [皮肤下载与修复](#按需下载皮肤)
+
 ## 一眼看懂 ✨
 
 ### 🌌 夜间记忆星海
 
-她的记忆是一片会生长的星空：主题金星、六色事实星芒、语义连线、夜间蒸馏时的涟漪与新星诞生，每周成长轨迹可回放。独立窗口，可缩放旋转。
+主题和记忆沿两条旋臂展开。搜索一句话就能飞近那颗星，也可以按日期回放，看看一段记忆是怎样慢慢长成星座的。下图为早期星图演示。
 
 ![记忆星海 · 主题星团与语义连线](docs/showcase/neuron-sky.gif)
 
@@ -51,13 +53,84 @@
 
 ![自主意图与相处经验面板](docs/showcase/intent-experience.png)
 
-## 新版亮点 · v0.2.208
+<a id="release-guide"></a>
+
+## 新版亮点 · v0.2.270
+
+[下载最新安装包](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) · [npm](https://www.npmjs.com/package/dsh-plugin-whale-soulmate) · [安装说明](#快速安装)
+
+升级后重启 DSH。打开 **soulmate** 面板，按你想做的事选择入口。
+
+| 想做什么 | 去哪里 |
+|---|---|
+| 让她开口、看图或陪你看屏幕 | 陪伴中心 → 语音与看图 |
+| 调整桌宠反应、玩游戏、看纪念日 | 陪伴中心 → 概览 / 动作 / 小游戏 / 相册 |
+| 找回一段往事 | 记忆神经网络 → 探索星海 |
+| 修正记忆、查看日报或迁移数据 | 记忆与备份 |
+| 查某一轮为什么花了这么多钱 | 展开回复下的「本轮费用」，或进入「用量统计」 |
+| 更新插件或修复皮肤 | 设置页「检查更新」 / 称呼与形象 → 重新下载皮肤 |
+
+### 🎙️ 先试听，再选语音包
+
+系统语音可以直接使用。插件安装包不含模型权重，打开设置不会自动下载。**Windows x64** 支持在面板里按需安装。
+
+| 方案 | 适合谁 | 可选能力 |
+|---|---|---|
+| 轻量版 | 用 CPU 的日常陪伴 | Whisper Base 中文识别、晓雅、朝闻和 Kokoro 中文音色。完整轻量包约 475 MB，单独添加 Kokoro 约 147 MB |
+| 高品质版 | 想尝试角色配音，建议 NVIDIA 显存 8 GB 以上 | Qwen3-TTS 支持 8 种表演风格，模型约 4.52 GB。首次加载较慢，显存不足时回退轻量版 |
+
+- **调声音**。试听清冷御姐、元气少女、磁性男主等 Kokoro 音色，混合两种声音、调整音调、收藏或绑定当前皮肤。也能调朗读速度和口型位置。
+- **按住说话**。在本页按住 `Alt + V`，松开后先核对识别文字，再确认发送。可以单独开启回复朗读。
+- **连续对话**。开启后，停顿时自动把识别文字和最近两轮对话发给 DSH 当前模型。说“停止对话”即可退出，最长十分钟。独立桌宠窗口可启用全局快捷键 `Ctrl + Alt + V`。
+- **语音处理与对话分开**。本地识别、合成不需要把录音交给聊天模型。发送给 DSH 的文字和图片会走所选模型的线路，可能产生费用。
+
+### 👁️ 测试视觉模型与看屏陪伴
+
+1. 在「测试对象」中选模型，点击 **测试视觉模型**。确认后只发送随机五位数字图。读对后标记为「已实测」，不会更改当前模型。未声明图片能力的候选也可先测试。
+2. **手动看图**可跟随 DSH 当前模型。选择图片或截取一帧，检查预览，填写问题，再点「确认发送文字和图片」。本版已修复 DSH 图片附件传递问题。
+3. **自动看屏**需先选定独立视觉模型，再点「授权看屏陪伴」并选择共享来源。首帧立即发送，之后每 30、60 或 120 秒检查一次，只在画面变化时再发送。从本页启动的共享会在离开本页、停止共享或满十分钟时结束。独立桌宠也可从右键菜单启动或停止。
+4. 查看运行状态、下次检查时间和最近 30 条记录。桌宠会根据分析结果做出思考、开心、比心等反应。手动看图、自动看屏、测试分别统计次数、Token 和人民币参考费用。
+
+> **共享前请检查画面。** 图片不会自动脱敏，DSH 可能在本机保留附件。看屏历史只记时间、模型、结果、耗时及动作等信息，清空历史不会删除 DSH 附件、累计费用或模型验证结果。
+
+### 🐋 陪伴中心与星光游乐场
+
+- **工作提醒**。跟随思考、读写、搜索、命令、审批、完成和报错等状态切换动作，从提醒回到对应会话。可按「外部工具接入说明」接入 Codex、Claude 和 Cursor 的任务状态，钩子只传工具名和状态。
+- **桌宠互动**。预览动作，自定义任务、摸头、脸颊、手部、衣角和三连击的反应。可开启视线跟随、心情贴纸、散步靠边、输入时安静和会议模式，专注时保留审批提醒。
+- **右键菜单**。右键桌宠可查看余额、今日费用和最近任务，切换专注、换肤、打开记忆与备份，也可让她坐到任务栏或靠到窗口边。
+- **桌面偏好**。支持空闲省电、Windows 全屏隐藏，以及根据季节、节日和已设置城市的天气从本机皮肤中自动换装。蓝色冬装已校正 15 个动作及雪花偏色，已有缓存可点「重新下载皮肤」。
+- **一起成长**。每日任务可收集星光、解锁成就。时光相册可按里程碑、纪念品、重要记忆和对话筛选，支持校正初遇日、记录生日及周年纪念日。
+- **三款小游戏**。翻牌找相同动作，接星星用鼠标、拖动或方向键移动，猜心思根据表情和提示选答案。每款都有三档难度，可暂停、重开、开关音效，记录最高分与通关奖励。
+
+### 🌌 记忆星海与本地备份
+
+- **探索星海**。主题和记忆群沿双旋臂分布。拖动旋转、滚轮缩放、单击固定、双击飞近。可搜索定位、按类型筛选、切换关联线、查看重要星座，或在独立窗口暂停动画、开启低功耗。
+- **回放成长**。按日期查看截至当天收集的记忆。回放基于现存记录和当前摘要，日期未知的记录始终保留。
+- **整理记忆**。搜索、置顶、编辑或删除事实，区分用户、伙伴和第三方，单独显示私密条目。过期或可能冲突的记忆可对照复核。每日陪伴报告按北京时间查看互动与亲密度变化。
+- **换机与恢复**。在「数据备份与恢复」创建加密 `.smvault`，包含人设、记忆（含私密）、关系、设置、头像与账本，不含登录凭据和可重新下载的皮肤。把文件复制到新设备面板显示的备份目录，刷新、确认恢复并重启 DSH。**口令至少 10 位，无法找回。** 自动账本备份只用于恢复账本。
+
+### 💰 人民币费用与用量统计
+
+- **侧栏与对话**。查看 DeepSeek 账号余额、今日费用、峰时与平价倒计时。悬停时间条查看对应时段。展开「本轮费用」可逐次核对模型、时间、输入、输出、缓存读取、单价和小计。输入框下方可查看本会话用量及缓存节省估算。
+- **查账与导出**。按日期、提供商、模型筛选，查看日/月趋势、消费日历、每日明细、模型和会话排行，导出区间 CSV。分别展示 API 估算、套餐等值、缓存和平价时段节省，并支持登录期间余额对账与可用天数估算。
+- **自动同步与补价**。可同步官方价格、峰时、平价时段及节假日规则，查看调价记录。在「未计价诊断」核实线路并补价，保存后重算。选择「重算全部历史」可重新扫描本机会话，继承的上下文只在来源会话计费。
+- **用量提醒**。可设月度 API 预算（80% 和 100% 提醒）、低余额、单轮和五分钟费用提醒。每日自动 Token 上限另行控制自动调用。
+
+> 金额为人民币参考估算，实际扣费以服务商为准。套餐等值不计入 API 预算。缺单价或缺用量拆分的记录标为「未计价」，不能按免费计算。
+
+### 💬 对话与跨端更新
+
+微信支持接收图片并看图回复，QQ 会话自动归入独立工作区。专属对话支持创造模式和归档交接，桌宠窗口可显示消息气泡。B 站超长视频需要确认后再继续，冲浪日志按天去重。
+
+<details><summary>历史亮点 · v0.2.208</summary>
 
 - **长片分批看图**（v0.2.208）：画面帧超过单批上限时自动按时间切批多轮送模（每批 ≤16 帧、最多 10 批），上一批的看图结论与末帧锚点带进下一批，最后一批给出全片总览与性格化观感，各批时间线合并——长片不再"抽得多、看得少"，37 分钟片也能全程看画面。
 - **抽帧密度细粒度**（v0.2.207）：5–120 秒/帧任选（步长 1 秒），默认 15 秒；细看二刷尊重你设的密度；上限内的帧全部喂入，不再被档位二次节流。
 - **定时冲浪修复**（v0.2.204+）：自动冲浪轮次接上真实记忆服务，不再"记了已看却一部没看"；台账细分 watched / no-picks / failed，失败带错误明细。
 - **观感去影评腔**：评价内容本身而非镜头运镜；细看裁决接通桌面宿主模型，不再永远落启发式模板。
 - **每日自动 token 帽默认 200 万**；工具输出清洗 undefined 键，避免宿主整条拒收。
+
+</details>
 
 <details><summary>历史亮点 · v0.2.199</summary>
 
@@ -191,7 +264,11 @@
 | 自主意图 | 事件机会台账 → 人设裁决（说/分享/沉默/缓一缓）→ 预算执行 → 审计；克制写小本本 |
 | 相处经验 | 从你的回应学分寸；≥3 样本成形、30 天淡忘、可删除；不改人格特质 |
 | 长期陪伴 | 生物钟主动开口、承诺与关系记忆、双日记本、夜间梦蒸馏、情绪动作联动 |
-| 记忆星海 | 事实 / Wiki / 日记上星图；独立星空窗口看记忆诞生、蒸馏进程与每周成长 |
+| 陪伴中心 | 任务提醒、动作映射、专注模式、成就、小游戏与时光相册 |
+| 语音与看图 | 本地语音包、连续对话、视觉测试、单帧看图与授权看屏 |
+| 记忆星海 | 双旋臂星图、搜索定位、重要星座、日期回放与独立窗口 |
+| 记忆与备份 | 事实归属、冲突复核、每日陪伴报告、加密备份与恢复 |
+| 用量统计 | 逐轮费用、分时价格、预算提醒、历史重算与 CSV 导出 |
 | 桌宠 | 7 套 PNG 回退 + VP9-alpha WebM 皮肤；拖拽 / 点击 / 思考 / 走路 / 专属动作 |
 | 按需皮肤 | 首次选择从 GitHub Releases 下载，校验大小与 SHA-256，缓存后离线使用 |
 | B站冲浪 | 视频 / 专栏理解、兴趣学习、定时巡游、自主评论互动（受控）、照片墙与记忆沉淀 |
@@ -202,7 +279,7 @@
 
 ## 快速安装
 
-三种方式都装**最新发布版**；已装过的再执行一次同样命令即升级到最新版。
+推荐从 npm 安装或升级。也可以在设置页点击「检查更新」。手动安装时，压缩包对应下载的版本，Git 源对应指定的提交。
 
 ```bash
 # 方式一（推荐）：从 npm 拉最新版
@@ -213,27 +290,29 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 ```bash
 # 方式二：从 GitHub Release 下载 tarball 安装（离线 / 指定渠道时用）
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-<version>.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.270.tgz
 ```
 
 ```bash
-# 方式三：直接用仓库源码（构建脚本随包，安装时自动生成 client.js）
-dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate
+# 方式三：使用指定提交的源码，需在 profile 的 allowBuilds 中允许本包执行 prepare
+dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b
 ```
 
 > **务必装 tarball 或包名，不要装目录。** 目录会记成 `link:`，容易触发 `ERR_MODULE_NOT_FOUND`。  
 > node 半侧**无热加载**：装完请重启 dsh 进程。
 
-也可锁定 commit（更稳）：
+Web profile 同样可以指定提交。
 
 ```bash
-dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#<sha>
+dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b
 ```
 
 本地开发 / 自用 patch：
 
 ```bash
-npm pack && dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-<version>.tgz
+npm pack
+# 使用上一步输出的文件名，以下以 v0.2.270 为例
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.270.tgz
 dsh --patch ./cordis.patch.yml
 ```
 
@@ -333,7 +412,7 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 
 ### At a glance ✨
 
-**🌌 Nightly memory star-sea** — her memory is a growing sky: golden topic suns, six-tint fact sparkles, semantic links, ripples while nightly distillation runs, and a replayable weekly growth trail. Independent zoomable window.
+**🌌 Memory galaxy** — Explore two spiral arms, search for a memory and replay growth by date. The animation below shows an earlier layout.
 
 ![Memory star-sea — topic clusters and semantic links](docs/showcase/neuron-sky.gif)
 
@@ -345,13 +424,55 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 
 ![Intent autonomy and experience panel](docs/showcase/intent-experience.png)
 
-### What's new in v0.2.208
+### What's new in v0.2.270
+
+[GitHub release](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) · [npm package](https://www.npmjs.com/package/dsh-plugin-whale-soulmate) · [Installation](#install)
+
+Restart DSH after updating. The Chinese labels below match the controls in the **soulmate** panel.
+
+#### Voice and vision · 陪伴中心 → 语音与看图
+
+- **Local speech.** Start with system speech or install optional voice packs on Windows x64. The plugin ships without model weights. The lightweight CPU pack (~475 MB) includes Whisper Base, Xiaoya, Chaowen and Kokoro. Kokoro alone is ~147 MB. Preview voices, blend two speakers, adjust pitch, save favorites, bind a voice to a skin and adjust playback speed and mouth position.
+- **Studio voices.** Qwen3-TTS offers eight performance styles. The model is about 4.52 GB. An NVIDIA GPU with at least 8 GB of VRAM is recommended. Loading can take longer on first use. The lightweight voice is available as a fallback.
+- **Conversation.** Hold `Alt + V` on this tab, then review the transcript before sending. Continuous mode sends recognized text and the last two turns to the current DSH model after a pause. Say “停止对话” to stop. Sessions end after ten minutes. The standalone pet supports an optional global `Ctrl + Alt + V` shortcut.
+- **Test a model.** Choose a target under 测试对象 and click 测试视觉模型. After confirmation, the plugin sends a random five-digit image. An exact match marks the model as verified without changing your selection. Models with unknown capabilities can be tested here too. This release fixes image delivery through DSH attachment references.
+- **Share one frame or watch for changes.** Preview an image or screenshot, add a question and confirm. Manual requests can use the current DSH model. Automatic sharing requires an explicit vision model and a source you select. It sends the first frame immediately, then checks every 30, 60 or 120 seconds and sends changed frames only. Sharing started on this tab ends on exit, when stopped or after ten minutes. The standalone pet also has a sharing control in its context menu.
+- **Activity.** See the next check, the last 30 requests and separate totals for manual images, automatic checks and tests. The pet reacts to the analysis with gestures.
+
+> Speech recognition and synthesis run locally. Submitted text and images go to the selected model and may incur charges. Images are not automatically redacted. Clearing the activity history leaves DSH attachments, cost totals and verification results intact.
+
+#### Companion center · 陪伴中心
+
+- **Work and focus.** Jump from approval and completion alerts to the relevant session. Map gestures to tasks, errors, taps and triple taps. Connect status hooks for Codex, Claude and Cursor. Right-click the pet for costs, tasks, focus controls and shortcuts to sit on the taskbar or rest at the edge of a window. Focus mode keeps approval alerts visible. Other options include quiet typing, gaze tracking, stickers, roaming, idle power saving and hiding the pet during full-screen Windows apps.
+- **Skins and milestones.** Automatically pick a local skin based on the season, holidays and configured city weather. Re-download the blue winter skin for corrected colors across 15 motions and snowflakes. Track daily goals, starlight, achievements, birthdays and anniversaries. Filter the album by milestones, keepsakes, important memories or conversations.
+- **Arcade.** Match pairs of gestures, catch stars with a pointer or arrow keys, or guess a mood from clues. Each game offers three difficulty levels, pause, replay, sound controls, high scores and rewards.
+
+#### Memory and backup · 记忆神经网络 / 记忆与备份
+
+- Explore a two-arm spiral galaxy. Search, filter, pin a star with one click or fly closer with two. Toggle links, highlight constellations, pause animation or use low-power mode. Date playback uses surviving records and current summaries. Undated memories remain visible.
+- Search, pin, edit and delete facts. Review stale or conflicting records, distinguish the user from the companion and third parties, and control private-entry visibility. Daily reports use Beijing time.
+- Create an encrypted `.smvault` for persona, memories including private entries, relationships, settings, avatars and the ledger. Credentials and downloadable skins are excluded. Copy the file into the backup directory shown on the new device, refresh, restore and restart DSH. **Use at least ten characters and keep the passphrase safe. It cannot be recovered.** Automatic ledger backups cover only the ledger.
+
+#### Costs and usage · 用量统计
+
+- See DeepSeek balance, today's cost and time-of-day pricing in the sidebar. Hover over the timeline for exact periods. Expand 本轮费用 for per-call input, output, cache reads and rates. The composer shows session totals and estimated cache savings.
+- Filter by date, provider and model. Explore daily or monthly trends, a spending calendar, model and session rankings, balance reconciliation, estimated days remaining and CSV export. Review cache and off-peak savings separately.
+- Sync official prices, pricing windows and holidays. Inspect rate changes, fill missing rates and rebuild historical usage from local sessions. Inherited context is attributed to its source session.
+- Set alerts for low balance, individual turns, five-minute spending and 80% or 100% of the monthly API budget. CNY figures are estimates. Plan equivalents are excluded from the API budget. An unpriced call indicates missing rate or usage data.
+
+#### Chat and updates
+
+WeChat supports image replies, and QQ sessions are grouped in a dedicated workspace. Dedicated chats support creation mode and handoff on archive. The standalone pet displays message bubbles. Long Bilibili videos prompt for confirmation and daily browsing logs suppress duplicates. Use 检查更新 in settings to check for a new release.
+
+<details><summary>Previous highlights · v0.2.208</summary>
 
 - **Batched vision for long videos** (v0.2.208): frames beyond the per-message image cap are split into time-ordered batches (≤16 frames each, up to 10 batches); each batch carries the previous batch's notes plus its last frame as a visual anchor, and the final batch writes the whole-video overview and in-character opinion. Timelines merge across batches — long videos are finally watched end to end.
 - **Fine-grained frame density** (v0.2.207): any integer from 5 to 120 seconds per frame (default 15); deep second passes honor your density; every frame within the cap is fed to the model.
 - **Scheduled surf fixed** (v0.2.204+): auto-surf rounds now run through the real memory service — no more "marked watched but watched nothing"; the ledger distinguishes watched / no-picks / failed with error details.
 - **Content-first opinions**: she reviews the content, not the cinematography; the deep-watch judge reaches the desktop host model instead of always falling back to heuristics.
 - **Daily auto-token cap defaults to 2M**; tool outputs strip undefined keys so the host no longer rejects whole calls.
+
+</details>
 
 <details><summary>Previous highlights · v0.2.199</summary>
 
@@ -444,7 +565,11 @@ Transparent video sprites: flick-throw with gravity bounces and a landing squash
 | Intent autonomy | Event ledger → persona verdict (speak/share/silent/defer) → budgeted execution → audit; restraint journaled |
 | Experience | Learns tact from your responses; ≥3 samples, 30-day unlearn, deletable; traits untouched |
 | Companionship | Circadian proactive chat, promises, dual diaries, nightly dream distillation |
-| Memory star-sea | Facts / Wiki / diaries as stars; independent window for births, distillation and weekly growth |
+| Companion center | Task alerts, gesture mapping, focus mode, games, achievements and album |
+| Voice and vision | Local speech packs, continuous conversation, image tests and opt-in screen sharing |
+| Memory star-sea | Spiral galaxy, search, constellations, date playback and standalone window |
+| Memory and backup | Fact review, daily reports, encrypted backup and restore |
+| Usage | Per-turn costs, time-of-day rates, budget alerts, history rebuild and CSV export |
 | Desktop pet | Seven PNG + VP9-alpha WebM skins; drag / tap / think / walk / character-specific motions |
 | On-demand skins | First-use download from GitHub Releases with size + SHA-256 checks and an offline cache |
 | Bilibili | Video/article understanding, interest learning, scheduled surfing, guarded autonomous engagement |
@@ -455,7 +580,7 @@ Transparent video sprites: flick-throw with gravity bounces and a landing squash
 
 ### Install
 
-All three channels install the **latest** release; re-running the same command upgrades an existing install.
+Use npm to install or update to the latest release. A tarball installs the version you downloaded. A Git install uses the commit you specify.
 
 ```bash
 # 1) from npm (recommended)
@@ -463,10 +588,10 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 
 # 2) from the latest GitHub Release tarball
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-<version>.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.270.tgz
 
-# 3) straight from the repository (prepare builds client.js at install time)
-dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate
+# 3) pin a Git commit and allow this package to run prepare in the profile’s allowBuilds
+dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b
 ```
 
 Install the **tarball or package name**, not a directory. Restart dsh (node half is not hot-reloadable).
@@ -476,7 +601,7 @@ Optional skins are fetched from the [`pet-packs-v3` GitHub Release](https://gith
 To repair a downloadable skin, select it under **称呼与形象 → 形象与桌面小伙伴** and click **重新下载皮肤**. The preview and pet refresh after verification. A failed download or checksum leaves the previous files in place.
 
 ```bash
-dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#<sha>
+dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b
 ```
 
 ### Develop
