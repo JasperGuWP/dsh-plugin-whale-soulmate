@@ -21,7 +21,7 @@ function createPetStage({ spriteImg, canvas }) {
 
   const hit = document.createElement('div')
   hit.className = 'sm-pet-hit'
-  hit.title = '按住拖动 · 滚轮缩放 · 单击轻触 +2 · 双击互动'
+  hit.title = '按住拖动 · 滚轮缩放 · 分区轻触 · 双击互动 · 右键菜单'
   hit.setAttribute('role', 'button')
   hit.style.left = HIT_FRAC.left * 100 + '%'
   hit.style.top = HIT_FRAC.top * 100 + '%'

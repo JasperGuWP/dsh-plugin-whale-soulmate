@@ -63,11 +63,11 @@ function pickNode(view, canvas, clientX, clientY, radius = 14) {
   const y = (clientY - rect.top) * s
   // The pick radius is in screen pixels, so it has to grow with zoom or a close-up star
   // would need pixel-perfect aim.
-  const r = radius * (s > 0 ? 1 : 1)
+  const r = radius * (s || 1)
   let best = null
   let bestD = r * r
   for (const p of view.lastProjected || []) {
-    if (p.node.kind === 'private_shielded') continue
+    if (p.node.shielded || p.node.locked || p.node.zone === 'private_vault' || p.node.kind === 'private_shielded') continue
     const dx = p.x - x
     const dy = p.y - y
     const d = dx * dx + dy * dy
@@ -196,7 +196,8 @@ function bindNeuronInput(canvas, view) {
   canvas.addEventListener('pointerdown', down)
   canvas.addEventListener('pointermove', move)
   canvas.addEventListener('pointerup', up)
-  canvas.addEventListener('pointercancel', up)
+  canvas.addEventListener('pointerleave', () => { view.hoverId = null })
+  canvas.addEventListener('pointercancel', () => { drag=null; view.hoverId=null; canvas.style.cursor='grab' })
   canvas.addEventListener('wheel', wheel, { passive: false })
   canvas.addEventListener('dblclick', dblclick)
 }

@@ -20,6 +20,7 @@ test('sidebar hover follows the bar, respects boundaries, holidays and mouse lea
     [1440,'23:59','平价','18:00–24:00']
   ]) {
     bar.onMouseMove({clientX: 20 + x/10, currentTarget:{getBoundingClientRect: () => ({left:20,width:144})}});
+    assert.equal(render()[0].props.style['--hover-x'], x/10+'px');
     const hint = JSON.stringify(render()[0]);
     for (const s of [time,label,range]) assert.ok(hint.includes(s),s);
   }
@@ -40,6 +41,9 @@ test('wallet keeps only CNY, shares requests and invalidates on logout', async (
   const wallet = createWallet({ get: () => service, on: (name, fn) => { listeners[name] = fn; return () => delete listeners[name]; } });
   assert.deepEqual(await Promise.all([wallet.read(),wallet.read()]), [4.5,4.5]);
   assert.equal(n,1);
+  wallet.invalidate();
+  await wallet.read();
+  assert.equal(n,2);
   listeners['deepseek-account/signed-out']();
   service.getBalance = async () => { throw new Error('private'); };
   assert.equal(await wallet.read(),null);

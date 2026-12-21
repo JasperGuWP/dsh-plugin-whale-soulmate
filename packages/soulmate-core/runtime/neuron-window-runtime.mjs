@@ -14,59 +14,16 @@ import { runRoute, jsonOut, writeOut } from '../http-plumbing.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = join(HERE, '..', '..', '..');
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>记忆星空</title>
-<style>
-html,body{margin:0;height:100%;background:#05070f;overflow:hidden}
-canvas{display:block;width:100vw;height:100vh;cursor:grab}
-#hud{position:fixed;left:14px;top:12px;color:rgba(196,210,240,.75);font:12px ui-monospace,Menlo,monospace;pointer-events:none}
-#hint{position:fixed;right:14px;bottom:10px;color:rgba(150,170,220,.45);font:11px ui-monospace,Menlo,monospace;pointer-events:none}
-</style></head><body>
-<canvas id="sky"></canvas>
-<div id="hud">记忆星空</div>
-<div id="hint">拖动旋转 · 滚轮缩放 · 单击查看 · 双击飞近 · Esc 关闭</div>
-<script src="/neuron.js"></script>
-<script>
-(function () {
-  var canvas = document.getElementById('sky')
-  var hud = document.getElementById('hud')
-  var graph = null
-  var since = 0
-  var seeded = false
-  function fit() {
-    var dpr = Math.min(2, window.devicePixelRatio || 1)
-    canvas.width = Math.round(window.innerWidth * dpr)
-    canvas.height = Math.round(window.innerHeight * dpr)
-  }
-  fit()
-  window.addEventListener('resize', fit)
-  function poll() {
-    fetch('/dsh-soulmate/api/neural-graph?since=' + since).then(function (r) { return r.json() }).then(function (g) {
-      if (g && g.ok !== false) {
-        graph = g
-        // First poll only seeds the cursor — replaying the whole activity feed as
-        // soft birth/flash glows made every window open look fogged with light.
-        if (seeded && Array.isArray(g.events) && g.events.length) window.__neuronFx.noteEvents(canvas, g.events, Date.now())
-        if (g.eventSeq) since = g.eventSeq
-        seeded = true
-        var n = (g.nodes || []).length
-        hud.textContent = '记忆星空 · ' + n + ' 颗星' + (window.__neuronFx.progressActive(canvas) ? ' · 正在整理记忆…' : '')
-      }
-    }).catch(function () {})
-  }
-  poll()
-  setInterval(poll, 8000)
-  function frame(t) {
-    if (graph) window.__neuronFx.drawNeurons(canvas, graph, t)
-    requestAnimationFrame(frame)
-  }
-  requestAnimationFrame(frame)
-  window.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') {
-      if (window.__neuronWindow && window.__neuronWindow.close) window.__neuronWindow.close()
-      else window.close()
-    }
-  })
-})()
+const PAGE = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>记忆星海</title>
+<style>body{margin:0;background:#040e24}#sky{position:fixed;inset:0}</style></head>
+<body><div id="sky"></div><script src="/neuron.js"></script><script>
+const until=Number(location.hash.slice(1))
+const disposeSky=window.__neuronFx.mountSky(document.getElementById('sky'),{
+  until:until>0?until:Infinity,
+  api:path=>fetch('/dsh-soulmate/api/'+path).then(r=>r.json()),
+  close:()=>window.__neuronWindow ? window.__neuronWindow.close() : window.close()
+})
+window.addEventListener('pagehide',disposeSky,{once:true})
 </script></body></html>`;
 
 function defaultElectronPath() {
@@ -133,7 +90,7 @@ export function createNeuronWindowRuntime(deps) {
   }
 
   /** Manual open (panel 放大 button). Idempotent: an open window is reported, not duplicated. */
-  async function open() {
+  async function open(until) {
     if (disposed) return { ok: false, error: 'disposed' };
     if (child) return { ok: true, already: true, port: server ? server.address().port : null };
     const conf = await loadConfig(home).catch(() => null);
@@ -148,7 +105,7 @@ export function createNeuronWindowRuntime(deps) {
       lastError = `loopback 服务启动失败: ${err && err.message}`;
       return { ok: false, error: lastError };
     }
-    const env = { ...process.env, SOULMATE_NEURON_WINDOW_URL: `http://127.0.0.1:${port}/` };
+    const env = { ...process.env, SOULMATE_NEURON_WINDOW_URL: `http://127.0.0.1:${port}/${Number.isSafeInteger(until) && until>0 ? "#"+until : ""}` };
     delete env.ELECTRON_RUN_AS_NODE;
     const bounds = conf?.extensions?.neuronWindowBounds;
     if (bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height)) {

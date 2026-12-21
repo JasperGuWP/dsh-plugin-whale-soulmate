@@ -12,6 +12,8 @@ export function resolvePluginConfig(config) {
     autoSync: true,
     syncIntervalSec: 300,
     priceSyncHours: 6,
+    walletCacheSeconds: 15,
+    ledgerBackups: 10, sessionsDir: '',
     proactive: true,
     proactiveIntervalSec: 120,
     imAutoPoll: true,
@@ -24,6 +26,10 @@ export function resolvePluginConfig(config) {
   if (typeof out.autoSync !== 'boolean') throw new Error('[soulmate] config.autoSync must be a boolean');
   if (!Number.isFinite(out.syncIntervalSec) || out.syncIntervalSec < 30) {
     throw new Error('[soulmate] config.syncIntervalSec must be a number >= 30');
+  }
+  if (!Number.isInteger(out.ledgerBackups) || out.ledgerBackups < 1 || out.ledgerBackups > 100 || typeof out.sessionsDir !== 'string') throw new Error('Invalid ledgerBackups or sessionsDir');
+  if (!Number.isInteger(out.walletCacheSeconds) || out.walletCacheSeconds < 1 || out.walletCacheSeconds > 300) {
+    throw new Error('[soulmate] walletCacheSeconds must be an integer from 1 to 300');
   }
   if (!Number.isInteger(out.priceSyncHours) || out.priceSyncHours < 1 || out.priceSyncHours > 24) {
     throw new Error('[soulmate] priceSyncHours must be an integer from 1 to 24');
@@ -54,7 +60,7 @@ export const CONFIG_PATCH_KEYS = {
   widget: { visible: 'boolean', position: 'string', defaultView: 'string' },
   notify: { enabled: 'boolean' },
   pet: {
-    enabled: 'boolean', sizePx: 'number', sleepAfterIdleSec: 'number', thinkQuietSec: 'number', skin: 'string', skinAuto: 'boolean',
+    enabled: 'boolean', sizePx: 'number', sleepAfterIdleSec: 'number', thinkQuietSec: 'number', skin: 'string', skinAuto: 'boolean', seasonal:'boolean', avoidFullscreen:'boolean', lowPower:'boolean', reactToModel:'boolean',
     physics: { gravity: 'number', restitution: 'number', groundFriction: 'number', throwPower: 'number' },
     windowEnabled: 'boolean', windowElectronPath: 'string',
     ambientWalk: 'boolean', ambientWalkAfterSec: 'number', ambientWalkChance: 'number',

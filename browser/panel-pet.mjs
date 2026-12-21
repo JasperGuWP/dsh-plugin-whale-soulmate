@@ -100,7 +100,7 @@ function lookPetCard({
             const id = event.target.value
             const look = lookList.find((item) => item.id === id)
             if (look && selectBundledLook) selectBundledLook(look)
-            else patchPet({ skin: id, skinAuto: false })
+            else patchPet({ skin: id, skinAuto: false, seasonal:false })
           },
         }, skinOptions)),
         currentLook && currentLook.downloadable ? h('button', {
@@ -117,6 +117,8 @@ function lookPetCard({
           }),
           h('span', { key: 't' }, '开启动画形象'),
         ]),
+        ...Object.entries({seasonal:'自动换装（季节、节日与已设置城市的天气，仅使用本机皮肤）',avoidFullscreen:'全屏应用时隐藏桌宠（Windows）',lowPower:'空闲省电模式',reactToModel:'思考、回复与报错动作'}).map(([key,label])=>
+          h('label',{key},h('input',{type:'checkbox',checked:!!petDraft[key],onChange:e=>patchPet({[key]:e.target.checked})}),label)),
         h('label', { key: 'win' }, [
           h('input', {
             key: 'i', type: 'checkbox', checked: !!petDraft.windowEnabled,

@@ -119,7 +119,18 @@ function drawProcess(ctx, canvas, projected, byId, nowMs, w, h) {
   for (const rec of projected) {
     const g = birthGlow(fx, rec.node.id, nowMs)
     if (g <= 0) continue
-    const r = 6 + 26 * (1 - g)
+    if (rec.node.shielded || rec.node.locked || rec.node.kind==='private_shielded')continue
+    const r = 5 + 10 * (1 - g)
+    ctx.strokeStyle='rgba(145,213,255,'+(g*.78)+')'
+    ctx.lineWidth=1.2
+    ctx.beginPath()
+    ctx.arc(rec.x,rec.y,r,0,Math.PI*2)
+    ctx.stroke()
+    ctx.fillStyle='rgba(255,226,165,'+g+')'
+    for(let j=0;j<8;j++){
+      const a=j*Math.PI/4+g
+      ctx.fillRect(rec.x+Math.sin(a)*r-1,rec.y+Math.cos(a)*r-1,2,2)
+    }
     const grad = ctx.createRadialGradient(rec.x, rec.y, 0, rec.x, rec.y, r)
     grad.addColorStop(0, 'rgba(255,240,200,' + (0.5 * g).toFixed(3) + ')')
     grad.addColorStop(1, 'rgba(255,240,200,0)')

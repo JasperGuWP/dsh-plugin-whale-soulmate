@@ -49,6 +49,7 @@ export function memoryTools({ makeTool, service, memory, home, warn }) {
         'visibility "private" keeps it local forever (never cloud-synced). Secrets are rejected by the privacy firewall.',
       parameters: {
         kind: { type: 'string', enum: ['fact', 'to-you', 'inner'], description: 'fact | to-you | inner (default fact).' },
+        actor:{type:'string',enum:['user','companion','third','unknown'],description:'Whose fact? Use unknown when ambiguous.'},
         topic: { type: 'string', description: 'Fact topic (required for kind=fact).' },
         content: { type: 'string', required: true, description: 'The memory text.' },
         importance: { type: 'number', description: 'Fact importance 1-5 (default 3).' },
@@ -69,7 +70,7 @@ export function memoryTools({ makeTool, service, memory, home, warn }) {
         const kind = args.kind ?? 'fact';
         const visibility = args.visibility === 'private' ? 'private' : 'syncable';
         if (kind === 'fact') {
-          const res = await retainFact({
+          const res = await retainFact({actor:args.actor,
             topic: args.topic,
             content: args.content,
             importance: args.importance,

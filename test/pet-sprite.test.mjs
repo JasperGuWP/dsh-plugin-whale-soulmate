@@ -87,6 +87,7 @@ test('pet-machine: run mirror follows declared native facing (blue-winter faces 
 test('pet: config defaults ship enabled and deep-merge keeps untouched fields', () => {
   assert.deepEqual(DEFAULT_CONFIG.pet, {
     enabled: true, sizePx: 180, sleepAfterIdleSec: 300, thinkQuietSec: 1.5, skin: 'winterboy-chibi', skinAuto: true,
+    seasonal:false, avoidFullscreen:false, lowPower:false, reactToModel:true,
     physics: { gravity: 1400, restitution: 0.78, groundFriction: 2.5, throwPower: 1 },
     windowEnabled: true, windowElectronPath: '',
     ambientWalk: true, ambientWalkAfterSec: 15, ambientWalkChance: 0.35,

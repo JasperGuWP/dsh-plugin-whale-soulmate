@@ -28,6 +28,7 @@ import { addCost, computeCost, isCost, lacksTokenSplit } from './billing.mjs';
 export const USAGE_TRIGGERS = Object.freeze(['auto', 'user']);
 /** The automatic work that must live inside the daily cap. */
 export const AUTO_KINDS = Object.freeze([
+  'screen', 'screen-test', 'voice',
   'proactive',
   'im',
   'dream',
@@ -316,11 +317,19 @@ export function checkKindDailyCap(input = {}) {
 // I/O (thin, so the pure helpers above stay testable without a filesystem)
 // ---------------------------------------------------------------------------
 
+const ledgerWrites = new Map();
+export async function withLedgerLock(path, fn) {
+  const pending = (ledgerWrites.get(path) || Promise.resolve()).catch(()=>{}).then(fn);
+  ledgerWrites.set(path,pending);
+  try { return await pending; }
+  finally { if (ledgerWrites.get(path) === pending) ledgerWrites.delete(path); }
+}
+
 /** Append one row. Never throws: losing a ledger line must not break a conversation. */
 export async function appendUsageRow(usagePath, row) {
   try {
     await mkdir(dirname(usagePath), { recursive: true });
-    await appendFile(usagePath, `${JSON.stringify(row)}\n`, 'utf8');
+    await withLedgerLock(usagePath, () => appendFile(usagePath, `${JSON.stringify(row)}\n`, 'utf8'));
     return { ok: true };
   } catch (err) {
     return { ok: false, error: err?.message ?? String(err) };
@@ -524,7 +533,7 @@ export function extractLatestAssistantUsage(pageOrRecords, opts = {}) {
     const text = plainText(message?.content ?? data?.content).trim();
     const rawUsage = data.usage ?? message.usage ?? data.tokenUsage ?? message.tokenUsage ?? null;
     const usage = normalizeUsage(rawUsage ? { usage: rawUsage } : null);
-    best = { messageId, billingMessageId, model, provider, text, rawUsage, usage, assistantCount };
+    best = { billingTime: typeof ev.time === "number" ? ev.time : Date.parse(ev.time ?? ev.at) || undefined, messageId, billingMessageId, model, provider, text, rawUsage, usage, assistantCount };
     if (isToastWorthyReply(text, { rejectTexts })) {
       bestWorthy = { messageId, billingMessageId, model, provider, text, rawUsage, usage, assistantCount };
     }

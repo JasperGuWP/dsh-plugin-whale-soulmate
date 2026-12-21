@@ -38,7 +38,7 @@ function createWindow() {
     app.quit()
     return
   }
-  origin = url
+  origin = new URL(url).origin + "/"
   const b = rememberedBounds()
   win = new BrowserWindow({
     x: Number.isFinite(b.x) ? b.x : undefined,
@@ -48,7 +48,7 @@ function createWindow() {
     minWidth: 480,
     minHeight: 360,
     backgroundColor: '#05070f',
-    title: '记忆星空',
+    title: '记忆星海',
     autoHideMenuBar: true,
     // A dashboard you open *to watch* must not slide behind a maximized DSH. Keep it
     // above normal windows at the same level the pet overlay uses; it closes normally.
@@ -61,7 +61,6 @@ function createWindow() {
       spellcheck: false,
     },
   })
-  win.webContents.setBackgroundThrottling(false)
   win.webContents.on('context-menu', (event) => event.preventDefault())
   win.on('close', () => { postBounds() })
   win.on('closed', () => { win = null; app.quit() })

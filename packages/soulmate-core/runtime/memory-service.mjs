@@ -166,7 +166,7 @@ export function createMemoryService({ home, gateway, cfg, promptEngine, pushEven
     // One tiny row per interaction; the weekly pass pairs them with her delivered acts.
     await appendJsonl(join(home.rootDir, 'logs', 'interactions.jsonl'), {
       at: new Date().toISOString(),
-      action,
+      action, affinity:state?.affinity, milestone:state?.bondCrossing?.title,
     }).catch(() => {});
     if (state?.bondCrossing) {
       await enrichSafe('bond-milestone', async () => {
@@ -384,7 +384,7 @@ export function createMemoryService({ home, gateway, cfg, promptEngine, pushEven
     const useCloud = options.cloudSynced ?? consent;
     const mementos = options.mementos ?? (await readMementos());
     const displayName = options.displayName ?? getDisplayName(conf.persona);
-    const base = {
+    const base = {deriveTopics:true,
       nowMs: options.nowMs,
       remoteCapabilities: useCloud ? capabilityList : [],
       mementos,

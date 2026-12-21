@@ -97,6 +97,39 @@ function createPetVideoLayer({ mount, onEnded, onFail, isDragging }) {
     return obj
   }
 
+  const retired = new Set()
+  function sweep(){
+    for(const obj of retired) if(vids.every(v=>v.src!==obj)){
+      URL.revokeObjectURL(obj)
+      retired.delete(obj)
+    }
+  }
+  let decodeTimer
+  function attach(back,obj,my,state,once){
+    const broken=()=>{
+      if(my!==gen)return
+      clearTimeout(decodeTimer)
+      back.onerror=back.onloadeddata=null
+      for(const [key,v] of cache) if(v===obj)cache.delete(key)
+      back.removeAttribute('src')
+      retired.add(obj)
+      sweep()
+      fail(state)
+    }
+    const ready=()=>{
+      if(my!==gen)return
+      clearTimeout(decodeTimer)
+      back.onloadeddata=null
+      swap(back,state,once)
+    }
+    back.onerror=broken
+    back.onloadeddata=ready
+    decodeTimer=setTimeout(broken,LOAD_TIMEOUT_MS)
+    decodeTimer?.unref?.()
+    back.src=obj
+    sweep()
+    if(back.readyState>=2 && back.onloadeddata===ready)ready()
+  }
   function cachePut(url, obj) {
     cache.set(url, obj)
     while (cache.size > LRU_MAX) {
@@ -104,11 +137,13 @@ function createPetVideoLayer({ mount, onEnded, onFail, isDragging }) {
       const dead = cache.get(oldest)
       cache.delete(oldest)
       // Never revoke a URL still attached to a buffer (front or loading back).
-      if (vids.every((v) => v.src !== dead)) URL.revokeObjectURL(dead)
+      retired.add(dead)
+      sweep()
     }
   }
 
   function abortInflight() {
+    clearTimeout(decodeTimer)
     if (inflight) {
       try { inflight.abort() } catch (_) { /* already settled */ }
       inflight = null
@@ -161,14 +196,7 @@ function createPetVideoLayer({ mount, onEnded, onFail, isDragging }) {
     const cached = cacheGet(url)
     if (cached) {
       const back = vids.find((v) => v !== front) || vids[0]
-      back.src = cached
-      const ready = () => {
-        back.onloadeddata = null
-        if (my !== gen) return
-        swap(back, state, once)
-      }
-      if (back.readyState >= 2) ready()
-      else back.onloadeddata = ready
+      attach(back,cached,my,state,once)
       return
     }
     const ctrl = new AbortController()
@@ -186,16 +214,7 @@ function createPetVideoLayer({ mount, onEnded, onFail, isDragging }) {
         const obj = URL.createObjectURL(blob)
         cachePut(url, obj)
         const back = vids.find((v) => v !== front) || vids[0]
-        back.onloadeddata = () => {
-          back.onloadeddata = null
-          if (my !== gen) return
-          swap(back, state, once)
-        }
-        back.onerror = () => {
-          if (my !== gen) return
-          fail(state)
-        }
-        back.src = obj
+        attach(back,obj,my,state,once)
       })
       .catch(() => {
         clearTimeout(timer)
@@ -207,7 +226,9 @@ function createPetVideoLayer({ mount, onEnded, onFail, isDragging }) {
 
   function hide() {
     active = null
-    for (const v of vids) v.classList.remove('is-front')
+    gen++
+    abortInflight()
+    for (const v of vids) {v.pause();v.classList.remove('is-front')}
   }
 
   function clear() {
@@ -222,6 +243,7 @@ function createPetVideoLayer({ mount, onEnded, onFail, isDragging }) {
       v.pause()
       v.removeAttribute('src')
     }
+    sweep()
   }
 
   function dispose() {

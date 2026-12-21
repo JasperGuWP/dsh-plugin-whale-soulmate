@@ -289,7 +289,7 @@ export function createChatHomeRuntime({ home, ctx, sessionController, promptEngi
                 notePetSay(replyText, deliveryKind);
                 toastedFinal = true;
               }
-              billingRoute = { billingMessageId: waited.billingMessageId, model: waited.model, provider: waited.provider };
+              billingRoute = { billingTime: waited.billingTime, billingMessageId: waited.billingMessageId, model: waited.model, provider: waited.provider };
               if (waited.rawUsage) usagePayload = waited.rawUsage;
               else if (waited.usage?.real) {
                 usagePayload = {

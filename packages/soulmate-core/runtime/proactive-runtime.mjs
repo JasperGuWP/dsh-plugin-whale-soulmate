@@ -42,6 +42,7 @@ import { runQqVisionIfEnabled } from './qq-vision-runtime.mjs';
 import { createExperienceRuntime } from './experience-runtime.mjs';
 
 export function createProactiveRuntime({
+  quiet=()=>false,
   home,
   warn,
   pushEvent,
@@ -446,6 +447,7 @@ export function createProactiveRuntime({
       persona: conf.persona,
     });
 
+    if(quiet()){plan.speak=false;plan.reason='focus'}
     const intentOn = cfg.intentEnabled === true;
     let delivery = { ok: true, via: 'silent' };
     if (plan.speak && !intentOn) {
@@ -477,7 +479,7 @@ export function createProactiveRuntime({
     // v3 (§5/§7): the promise patrol and the weekly distillation check ride this tick.
     // With intent on, the patrol still runs its ledger bookkeeping but never speaks —
     // due promises reach her as opportunities and the wording is hers.
-    const patrol = await runPromisePatrolIfDue({ conf, cfg, tz, at, plan, mute: intentOn });
+    const patrol = await runPromisePatrolIfDue({ conf, cfg, tz, at, plan, mute: intentOn||quiet() });
     const autoSurf = await surf.runAutoSurfIfDue({ conf, tz, at });
     // Intent pass rides after surf so this round's finds are immediate opportunities.
     let intentRes = { ok: true, ran: false, reason: 'disabled' };

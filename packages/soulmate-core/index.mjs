@@ -40,6 +40,8 @@ import { createProactiveRuntime } from './runtime/proactive-runtime.mjs';
 import { createSummaryProvider } from './runtime/summary.mjs';
 import { bootstrapHome } from './runtime/bootstrap.mjs';
 import { buildTools } from './tools/index.mjs';
+import {speechEngine} from './runtime/speech-engine.mjs'
+import { createLife } from './runtime/life-runtime.mjs';
 import { buildRoutes } from './routes/index.mjs';
 
 export { defineTool } from './tool-kit.mjs';
@@ -94,6 +96,8 @@ export function apply(ctx, config = {}) {
   // "no llm one-shot available" (139 failed IM proactive attempts on a real install).
   // The inject callback below captures the resolved service into this slot instead.
   let llmService = null;
+  let attachmentStore = null;
+  const getAttachments = () => attachmentStore || optional('attachments');
   const getLlm = () => llmService || optional('llm');
   // The profile that launched this process names its patch file (`patchPath`); the LLM
   // service only publishes route ids and names, so that file is where a route's endpoint,
@@ -126,7 +130,7 @@ export function apply(ctx, config = {}) {
 
   const desktopSelection = createDesktopModelSelection({ ctx, warn, sessionController });
   track(() => desktopSelection.dispose);
-  const usage = createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection, getProfileContext, ctx });
+  const usage = createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, getAttachments, desktopSelection, getProfileContext, ctx });
   track(() => { usage.startSync(); return usage.dispose; });
 
   chatHome = createChatHomeRuntime({
@@ -160,9 +164,17 @@ export function apply(ctx, config = {}) {
 
   // getService is a late-bound lookup: `service` is assembled below this line, and the
   // surf runtime only needs it when a tick actually fires.
-  const proactive = createProactiveRuntime({ home, warn, pushEvent, promptEngine, usage, chatHome, cfg, getService: () => service });
-
-  const getSummary = createSummaryProvider({ home, warn, promptEngine, memory, eventSeq: () => eventSeq });
+  const speech=speechEngine()
+  track(()=>speech.dispose)
+  const life=createLife(home,pushEvent,warn)
+  const proactive = createProactiveRuntime({ home, warn, pushEvent, promptEngine, usage, chatHome, cfg, getService: () => service, quiet:life.quiet });
+  if(typeof ctx.on==='function')track(()=>ctx.on('session/event',(session,e)=>life.event(session,e),{global:true}))
+  const summaryProvider=createSummaryProvider({home,warn,promptEngine,memory,eventSeq:()=>eventSeq})
+  const getSummary=async()=>{
+    const summary=await summaryProvider()
+    const companion=await life.snapshot().catch(e=>{warn('陪伴状态读取失败',e);return null})
+    return {...summary,life:companion,petSignal:companion?.signal}
+  }
 
   // ------------------------------------------------------------------ service surface (ctx.soulmate)
   let readyPromise = Promise.resolve();
@@ -332,6 +344,8 @@ export function apply(ctx, config = {}) {
   track(() => neuronWindow.dispose);
 
   const routes = buildRoutes({
+    life,speech,
+    cfg,
     selfUpdate,
     home,
     gateway,
@@ -379,6 +393,10 @@ export function apply(ctx, config = {}) {
   // that can read it — same pattern as the webServer mount above. Optional child fiber:
   // the parent plugin stays active on hosts without an llm service (tests / embedding).
   if (typeof ctx.inject === 'function') {
+    track(() => ctx.inject(['attachments'], (child) => {
+      attachmentStore = typeof child.get === 'function' ? child.get('attachments') : child.attachments;
+      return () => { attachmentStore = null; };
+    }));
     track(() =>
       ctx.inject(['llm'], (llmCtx) => {
         llmService = (typeof llmCtx.get === 'function' ? llmCtx.get('llm') : llmCtx.llm) ?? null;

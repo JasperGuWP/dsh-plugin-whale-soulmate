@@ -16,7 +16,9 @@ function fitNeuronCanvas(canvas) {
   if (canvas.width !== wpx || canvas.height !== hpx) { canvas.width = wpx; canvas.height = hpx }
 }
 
-module.exports = {
+const { mountSky }=require('./observatory.mjs')
+const { animateSky }=require('./explore.mjs')
+module.exports = { mountSky, animateSky,
   drawNeurons, DEFAULT_VIEW, MIN_ZOOM, MAX_ZOOM, FLY_ZOOM, neuronViews, neuronViewOf,
   resetView, pickNode, flyTo, stepFly, makeProjector, fitOverviewZoom,
   layoutMemoryGalaxy, noteEvents, progressActive, fitNeuronCanvas,

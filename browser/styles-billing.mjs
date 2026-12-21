@@ -36,6 +36,19 @@ const BILLING_CSS = `
 .sm-cost-sidebar .sm-cost-meter{display:none}
 
 .sm-cost-sidebar{position:relative;box-sizing:border-box;gap:5px;padding:6px 9px 33px;min-width:0;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary,#747c89)}
+.sm-spend-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:10px 0;text-align:center;font-size:12px;font-variant-numeric:tabular-nums}
+.sm-spend-calendar button{padding:6px 1px;color:inherit;cursor:pointer;border-radius:7px;border:1px solid transparent;min-width:0}
+.sm-spend-calendar button:hover{border-color:#4d6bfe}
+.sm-spend-calendar button:disabled{opacity:.4;cursor:default}
+.sm-spend-calendar small{display:block;overflow:hidden;text-overflow:ellipsis}
+.sm-session-bill{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px;font-size:11px;color:var(--dsw-alias-label-secondary,#66758c);font-variant-numeric:tabular-nums}
+.sm-session-bill b,.sm-insight-grid b{color:var(--sm-accent,#4d6bfe);font-weight:600}
+.sm-bill-alert{color:#bb6900;background:#ffad2417;font-size:12px;line-height:1.6;padding:5px 8px;border-radius:8px}
+.sm-insight-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:10px;font-size:12px}
+.sm-insight-grid b{display:block;font:600 18px/1.7 var(--sm-mono,monospace)}
+.sm-price-editor details{margin:9px 0;overflow-wrap:anywhere}
+.sm-price-editor details .sm-price-actions{margin:8px 0}
+.sm-price-actions label input.sm-bill-select{display:block;max-width:145px;margin-top:4px}
 .sm-wallet{width:100%;min-width:0}
 .sm-wallet-row,.sm-tariff{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .sm-wallet-row a{color:inherit;text-decoration:none}
@@ -52,7 +65,8 @@ const BILLING_CSS = `
 .sm-clockbar{flex:1;min-width:38px;height:5px;background:#5376fc;border-radius:3px;position:relative}
 .sm-clockbar::before{content:"";position:absolute;inset:-6px 0;cursor:crosshair}
 .sm-clockbar i,.sm-clockbar em{pointer-events:none}
-.sm-tariff-tip{position:absolute;bottom:calc(100% + 4px);left:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;max-width:100%;box-sizing:border-box;padding:6px 9px;border-radius:8px;background:#202942;color:white;box-shadow:0 3px 12px #13244a26;font:12px/18px system-ui;font-variant-numeric:tabular-nums;pointer-events:none}
+.sm-tariff-tip{position:absolute;bottom:calc(100% + 7px);left:clamp(0px,calc(var(--hover-x) - 76px),calc(100% - 152px));width:152px;justify-content:center;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;max-width:100%;box-sizing:border-box;padding:6px 9px;border-radius:8px;background:#202942;color:white;box-shadow:0 3px 12px #13244a26;font:12px/18px system-ui;font-variant-numeric:tabular-nums;pointer-events:none}
+.sm-clockbar:hover::after{content:"";position:absolute;top:-6px;left:var(--hover-x);transform:translateX(-50%);border:4px solid transparent;border-top-color:#202942;pointer-events:none}
 .sm-clockbar i{position:absolute;top:0;bottom:0;background:#ffa31c}
 .sm-clockbar em{position:absolute;top:-2px;width:2px;height:9px;background:var(--dsw-alias-label-primary,#262e40);box-shadow:0 0 0 1px #fff;border-radius:2px}
 .sm-turn-bill{color:var(--dsw-alias-label-secondary,#737b89);font-size:12px;line-height:1.75;overflow-wrap:anywhere;margin:9px 0 3px;font-variant-numeric:tabular-nums}

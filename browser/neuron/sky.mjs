@@ -2,6 +2,7 @@
 // two nebula breaths and a sparse twinkling field. Restraint is the point.
 const { SKY_TOP, SKY_BOTTOM, BAND_CORE, BAND_EDGE, NEBULA_A, NEBULA_B, VIGNETTE } = require('./palette.mjs')
 
+const {makeAurora,paintAurora}=require('./aurora.mjs')
 const neuronSky = { w: 0, h: 0, stars: [], dust: [] }
 
 function rebuildNeuronSky(w, h) {
@@ -10,12 +11,12 @@ function rebuildNeuronSky(w, h) {
   let seed = 90210
   const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 }
   const stars = []
-  const count = Math.max(60, Math.min(150, Math.round((w * h) / 9000)))
+  const count = Math.max(60, Math.min(530, Math.round((w * h) / 2100)))
   for (let i = 0; i < count; i++) {
     stars.push({
       x: rnd() * w,
       y: rnd() * h,
-      r: 0.3 + rnd() * 0.85,
+      r: 0.3 + rnd() * 0.91,
       d: 0.35 + rnd() * 0.65,
       tw: rnd() * Math.PI * 2,
       sp: 0.5 + rnd() * 1.2,
@@ -34,10 +35,11 @@ function rebuildNeuronSky(w, h) {
   }
   neuronSky.stars = stars
   neuronSky.dust = dust
+  neuronSky.aurora = makeAurora(w,h,rnd)
 }
 
-/** Faint diagonal milky band + two nebula breaths; everything under 6% alpha. */
-function drawDeepField(ctx, w, h) {
+/** Deep indigo base behind the flowing curtains. */
+function drawDeepField(ctx, w, h, t) {
   ctx.save()
   ctx.translate(w / 2, h / 2)
   ctx.rotate(-0.42)
@@ -56,8 +58,8 @@ function drawDeepField(ctx, w, h) {
     ctx.fillStyle = ng
     ctx.fillRect(nx - rr, ny - rr, rr * 2, rr * 2)
   }
-  nebula(w * 0.24, h * 0.30, w * 0.34, NEBULA_A)
-  nebula(w * 0.80, h * 0.68, w * 0.30, NEBULA_B)
+  nebula(w * (0.29+0.09*Math.sin(t/8400)), h * 0.36, w * 0.42, NEBULA_A)
+  nebula(w * 0.73, h * (0.60+0.10*Math.cos(t/7100)), w * 0.38, NEBULA_B)
 }
 
 /** Background stars parallax with the orbit — a cheap but convincing depth cue. */
@@ -67,7 +69,8 @@ function drawSky(ctx, w, h, t, view) {
   g.addColorStop(1, SKY_BOTTOM)
   ctx.fillStyle = g
   ctx.fillRect(0, 0, w, h)
-  drawDeepField(ctx, w, h)
+  drawDeepField(ctx, w, h, t)
+  paintAurora(ctx,neuronSky.aurora,w,h,t)
   const TT = t / 1000
   for (const s of neuronSky.stars) {
     const ox = (-view.yaw * 40 * s.d) % w
@@ -89,11 +92,11 @@ function drawSky(ctx, w, h, t, view) {
     }
   }
   for (const d of neuronSky.dust) {
-    d.x = (d.x + d.vx + w) % w
-    d.y = (d.y + d.vy + h) % h
+    const x = ((d.x + d.vx*t/32) % w + w) % w
+    const y = ((d.y + d.vy*t/32) % h + h) % h
     ctx.fillStyle = 'rgba(160,190,255,' + d.a.toFixed(3) + ')'
     ctx.beginPath()
-    ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2)
+    ctx.arc(x, y, d.r, 0, Math.PI * 2)
     ctx.fill()
   }
 }

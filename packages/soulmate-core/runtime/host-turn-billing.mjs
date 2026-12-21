@@ -1,24 +1,11 @@
 // Observe completed host assistant messages so normal DSH conversation usage is included
 // in the daily cost card and can be looked up by message id for the turn action row.
-import { appendUsageRow, buildUsageRow, normalizeUsage, readUsageRows } from '../usage.mjs';
+import { appendUsageRow, buildUsageRow, readUsageRows } from '../usage.mjs';
+import { billingEvent } from './billing-event.mjs';
 import { repriceRow, resolvePrice } from '../billing.mjs';
 import { str } from '../small-utils.mjs';
 
 const MAX_RECENT = 500;
-
-function eventData(event) {
-  return event?.data && typeof event.data === 'object' ? event.data : event || {};
-}
-
-function turnFields(event) {
-  const data = eventData(event);
-  const message = data.message && typeof data.message === 'object' ? data.message : data;
-  const usage = data.usage ?? message.usage ?? data.tokenUsage ?? message.tokenUsage;
-  const messageId = str(message.id ?? data.messageId ?? data.message_id ?? event?.messageId).trim();
-  const model = str(data.model ?? message.model ?? message.source?.model ?? data.modelId ?? data.request?.model ?? data.config?.model);
-  const provider = str(data.provider ?? message.provider ?? message.source?.provider ?? data.providerId ?? data.request?.provider ?? data.config?.provider);
-  return { messageId, usage: normalizeUsage({ usage }), model, provider };
-}
 
 /** @param {{ctx:any,home:{usagePath:string},loadUsageConfig:()=>Promise<any>,vendorOf:(id:string)=>string,getRoute:()=>object,pushEvent?:(type:string,data?:object)=>void,warn?:(...args:any[])=>void}} deps */
 export function createHostTurnBilling({ ctx, home, loadUsageConfig, vendorOf, getRoute, pushEvent, warn }) {
@@ -42,7 +29,7 @@ export function createHostTurnBilling({ ctx, home, loadUsageConfig, vendorOf, ge
 
   // The global event and the dedicated session waiter race. Serialize both writes
   // for the same assistant id without blocking unrelated sessions.
-  const pending = new Map();
+  const pending = new Map(), turns = new Map();
   async function recordMessage(row) {
     const id = row.messageId;
     const prior = pending.get(id) || restored;
@@ -70,9 +57,15 @@ export function createHostTurnBilling({ ctx, home, loadUsageConfig, vendorOf, ge
 
   const off = typeof ctx?.on === 'function'
     ? ctx.on('session/event', async (_session, event) => {
-        if (disposed || str(event?.type) !== 'assistant/message') return;
+        if (disposed || !event) return;
         try {
-          const { messageId, usage, model, provider } = turnFields(event);
+          const sid = _session?.id || _session?.sessionId || '';
+          if (event.type === 'turn/start') { turns.set(sid,event.seq); return; }
+          if (event.type === 'turn/end') { turns.delete(sid); return; }
+          const fields = billingEvent(event);
+          if (!fields) return;
+          const { messageId, usage, model, provider, summary } = fields;
+          const nowMs = fields.at ?? Date.now();
           if (!messageId || !usage.real || recent.has(messageId)) return;
           const route = getRoute?.() || {};
           const actualModel = model || str(route.model);
@@ -80,12 +73,13 @@ export function createHostTurnBilling({ ctx, home, loadUsageConfig, vendorOf, ge
           const vendor = actualProvider ? vendorOf(actualProvider) : '';
           const cfg = await loadUsageConfig();
           const price = cfg.billing.enabled
-            ? resolvePrice({ model: actualModel, provider: actualProvider, vendor }, { overrides: cfg.billing.prices, official: cfg.billing.official, atMs: Date.now() })
+            ? resolvePrice({ model: actualModel, provider: actualProvider, vendor }, { overrides: cfg.billing.prices, official: cfg.billing.official, atMs: nowMs })
             : null;
           const row = {
-            ...buildUsageRow({ kind: 'chat', trigger: 'user', usage, model: actualModel, provider: actualProvider, vendor, price }),
-            messageId,
-            note: 'host conversation turn',
+            ...buildUsageRow({ nowMs, kind: 'chat', trigger: 'user', usage, model: actualModel, provider: actualProvider, vendor, price }),
+            messageId, sessionId:sid, turnSeq: turns.get(sid),
+            billingMode: provider ? fields.billingMode : undefined,
+            note: summary ? 'compaction summary' : 'host conversation turn',
           };
           const res = await recordMessage(row);
           if (!res.ok) {

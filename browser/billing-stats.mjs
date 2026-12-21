@@ -6,6 +6,7 @@ const React = require('react')
 const h = React.createElement
 const { api } = require('./util.mjs')
 const { totalsLine, fmtMoney } = require('./billing-card.mjs')
+const { Insights } = require('./billing-insights.mjs')
 const { rankModels, trendSeries } = require('./billing-series.mjs')
 
 const POLL_MS = 15000
@@ -42,15 +43,16 @@ function kpiTiles(d) {
     h('span', { key: 'l' }, label), h('b', { key: 'v' }, value), h('em', { key: 's' }, sub),
   ])
   return h('div', { key: 'kpis', className: 'sm-bill-kpis' }, [
-    tile('t', '区间费用', totalsLine(d.totals), (d.calls || 0) + ' 次'),
-    tile('a', '累计费用', totalsLine(d.allTotals), '全部历史'),
+    tile('t', '区间参考合计', totalsLine(d.totals), (d.calls || 0) + ' 次'),
+    tile('a', '累计参考合计', totalsLine(d.allTotals), '全部历史'),
     tile('c', '调用次数', String(d.calls || 0), fmt(d.totalTokens) + ' tokens'),
     tile('u', '未计价', (d.unpricedCalls || 0) + ' 次', fmt(d.unpricedTokens) + ' tokens', Number(d.unpricedCalls) > 0),
   ])
 }
 
-function costChart(days, totals, currency) {
-  const { unit, bars } = trendSeries(days, currency)
+function costChart(days, totals, currency, mode, models) {
+  const { unit, bars } = mode === '模型' ? { unit:mode, bars: models.map(m=>({key:m.provider+'/'+m.model,amount:m.cost?.CNY || 0})) }
+    : trendSeries(days, currency, mode)
   if (!bars.length || !currency) return null
   const max = bars.reduce((n, b) => Math.max(n, b.amount), 0)
   const money = n => fmtMoney(n, currency)
@@ -64,8 +66,8 @@ function costChart(days, totals, currency) {
         b.amount > 0 ? h('i', { style: { height: (b.amount / max * 100) + '%' } }) : null)
     )),
     h('div', { key: 'axis', className: 'sm-bill-axis' }, [
-      h('span', { key: 's' }, days[0].dateKey),
-      h('span', { key: 'e' }, days[days.length - 1].dateKey),
+      h('span', { key: 's' }, bars[0].key),
+      h('span', { key: 'e' }, bars[bars.length - 1].key),
     ]),
   ])
 }
@@ -99,7 +101,9 @@ function dayTable(byDay) {
   ))
 }
 
-function BillingStats({ priceRevision }) {
+function BillingStats({ priceRevision, billing, onSaved }) {
+  const [mode,setMode] = React.useState('')
+  const [reload,setReload] = React.useState(0)
   const [range, setRange] = React.useState('7d')
   const [customFrom, setCustomFrom] = React.useState('')
   const [customTo, setCustomTo] = React.useState('')
@@ -118,7 +122,7 @@ function BillingStats({ priceRevision }) {
     load()
     const timer = setInterval(load, POLL_MS)
     return () => { alive = false; clearInterval(timer) }
-  }, [range, customFrom, customTo, provider, model, priceRevision])
+  }, [range, customFrom, customTo, provider, model, priceRevision, reload])
 
   const pills = h('div', { key: 'pills', className: 'sm-bill-pills' }, PRESETS.map((p) =>
     h('button', {
@@ -164,7 +168,10 @@ function BillingStats({ priceRevision }) {
     pills,
     filters,
     kpiTiles(data),
-    costChart(data.byDay, data.totals, currency) || h('p', { key: 'cnone', className: 'sm-panel-muted' }, '该区间暂无人民币计价记录。'),
+    h(Insights,{key:'insights',data,billing,onSaved,refresh:()=>setReload(x=>x+1)}),
+    h('div',{className:'sm-bill-pills',key:'mode'},['','日','月','模型'].map(m=>
+      h('button',{key:m||'auto',type:'button',className:'sm-bill-pill'+(mode===m?' active':''),onClick:()=>setMode(m)},m?'按'+m:'自动'))),
+    costChart(data.byDay, data.totals, currency, mode, data.byModel) || h('p', { key: 'cnone', className: 'sm-panel-muted' }, '该区间暂无人民币计价记录。'),
     currency ? h('h4', { key: 'mh', className: 'sm-bill-h' }, '模型费用排行') : null,
     currency ? modelRank(data.byModel, data.totals, currency) : null,
     h('h4', { key: 'dh', className: 'sm-bill-h' }, '每日明细（最新在上）'),

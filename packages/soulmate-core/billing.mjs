@@ -227,6 +227,7 @@ export function buildCatalog(overrides = [], official) {
       peakWindows: normalizePeakWindows(entry.peakWindows),
       tzOffsetMinutes: num(entry.tzOffsetMinutes, 480),
       weekdaysOnly: entry.weekdaysOnly === true,
+      cnHolidays: entry.cnHolidays===true, holidays:official?.holidays,
       label: str(entry.label) || str(entry.pattern || entry.match),
       source: 'custom',
     }));
@@ -243,6 +244,7 @@ export function buildCatalog(overrides = [], official) {
   for (const rule of builtin) {
     if (!rule.cnHolidays || !official) continue;
     rule.holidays = official.holidays;
+    rule.history = official.history;
     const rates = official.rates;
     if (!rates) continue;
     const model = rule.id === 'deepseek-v41-flash' ? rates.flash : rates.pro;
@@ -312,13 +314,19 @@ export function isPeakAt(rule, atMs) {
 }
 
 /** The rates in force at `atMs` for one rule. */
-function ratesAt(rule, atMs) {
+function ratesAt(rule, atMs, forcePeak) {
+  const past = Number.isFinite(atMs) && rule.history?.find(v => atMs < v.until);
+  if (past) {
+    const model = rule.id === 'deepseek-v41-flash' ? past.rates.flash : past.rates.pro;
+    rule = { ...rule, input: model.input, output: model.output, cacheRead: model.cacheRead,
+      offPeak: model.offPeak, peakWindows: past.rates.peakWindows };
+  }
   const off = rule.offPeak;
   const windows = Array.isArray(rule.peakWindows) ? rule.peakWindows : [];
   if (!off || !windows.length) {
     return { input: rule.input, output: rule.output, cacheRead: rule.cacheRead ?? null, peak: false };
   }
-  const peak = isPeakAt(rule, atMs);
+  const peak = forcePeak || isPeakAt(rule, atMs);
   const src = peak ? rule : off;
   return {
     input: num(src.input, rule.input),
@@ -342,7 +350,7 @@ export function resolvePrice(route = {}, options = {}) {
   const atMs = Number.isFinite(Number(options.atMs)) ? Number(options.atMs) : null;
   for (const rule of catalog) {
     if (!matchPriceRule(rule, route)) continue;
-    const rates = ratesAt(rule, atMs);
+    const rates = ratesAt(rule, atMs, options.forcePeak);
     return {
       id: rule.id,
       currency: rule.currency,
@@ -422,7 +430,12 @@ export function repriceRow(row, { catalog, overrides, official, vendorOf } = {})
     ? resolvePrice({ ...row, vendor }, { catalog, overrides, official, atMs: Date.parse(row.at) }) : null;
   const cost = !row.model && !lacksTokenSplit(row) && isCost(row.cost)
     ? row.cost : computeCost(row, price);
-  return { ...row, vendor, cost, priced: isCost(cost) };
+  const hit = Math.min(row.promptTokens || 0, row.cacheHitTokens || 0);
+  const cacheSavings = price && cost && price.cacheRead != null
+    ? Math.max(0, hit * (price.input - price.cacheRead) / PER_MILLION) : 0;
+  const high = price && !price.peak && cost ? resolvePrice({ ...row, vendor }, { catalog, overrides, official, atMs: Date.parse(row.at), forcePeak:true }) : null;
+  const offSavings = high?.peak ? Math.max(0, computeCost(row,high).amount-cost.amount) : 0;
+  return { ...row, vendor, cost, cacheSavings, offSavings, priced: isCost(cost) };
 }
 
 /**
@@ -480,7 +493,8 @@ export function aggregateBilling(rows, options = {}) {
     if (row.estimated) estimatedCalls += 1;
 
     const cost = priced.cost;
-    if (cost) pricedCalls += 1;
+    const counted = cost && (!options.countCurrency || cost.currency===options.countCurrency);
+    if (counted) pricedCalls += 1;
     else {
       unpricedCalls += 1;
       // Tokens behind the missing money — the UI shows this so an incomplete total reads as
@@ -500,7 +514,7 @@ export function aggregateBilling(rows, options = {}) {
       bucket.calls += 1;
       bucket.totalTokens += tokens;
       if (row.estimated) bucket.estimated += 1;
-      if (cost) bucket.pricedCalls += 1;
+      if (counted) bucket.pricedCalls += 1;
       else { bucket.unpricedCalls += 1; bucket.unpricedTokens += tokens; }
       addCost(bucket.cost, cost);
       return bucket;

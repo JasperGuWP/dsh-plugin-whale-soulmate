@@ -7,6 +7,7 @@
 //   private/local-notes.md              human-readable mirror of private facts
 //   tombstones.jsonl                    soft-delete markers for LWW sync
 // Pure Node ESM, zero external dependencies.
+import {actorOf,roles,routesFor,groupTopics,dream,recoverDates,wikiDate} from './runtime/memory-context.mjs'
 import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -231,6 +232,44 @@ async function gate(home, op, fields) {
 // ---------------------------------------------------------------------------
 const isActive = (f) => !!f && !f.deletedAt && !f.invalidatedBy && !f.invalidatedAt;
 
+export async function manageFact(home,{id,text,pinned,updatedAt,actor}){
+  return withLock(home,async()=>{
+    const {pub,priv}=await loadFacts(home);
+    for(const [list,path] of [[pub,home.factsPath],[priv,privateFactsPath(home)]]){
+      const f=list.find(x=>x.id===id && isActive(x));
+      if(!f)continue;
+      if(f.updatedAt!==updatedAt)return {ok:false,error:'记忆已更新，请刷新后重试'};
+      if(typeof pinned!=='boolean'&&Object.hasOwn(roles,actor)){f.actor=actor;f.updatedAt=new Date().toISOString()}
+      else if(typeof pinned==='boolean')f.pinned=pinned;
+      else {
+        if(!str(text).trim()||text.length>4000)return {ok:false,error:'记忆需为 1 至 4000 字'};
+        const checked=await gate(home,'editFact',{text:text.trim()});
+        if(!checked.allowed)return {ok:false,error:'隐私检查未通过'};
+        if(f.topic===f.text)f.topic=checked.scrubbed.text;
+        f.text=f.content=checked.scrubbed.text;
+        f.updatedAt=new Date().toISOString();
+      }
+      await writeJsonl(path,list);
+      return {ok:true};
+    }
+    return {ok:false,error:'记忆已失效'};
+  });
+}
+
+export async function reviewFacts(home,privateToo=false){
+  const {pub,priv}=await loadFacts(home);
+  const active=(privateToo?pub.concat(priv):pub).filter(isActive);
+  const topics=new Map();
+  return active.map(f=>{
+    const similar=topics.get(f.topic)||[];
+    const conflict=similar.find(v=>actorOf(f)===actorOf(v)&&polarityOpposite(f.text,v.text));
+    if(f.topic) topics.set(f.topic,[f,...similar.slice(0,30)]);
+    const stale=!!f.halfLifeDays && Date.now()-Date.parse(f.updatedAt||f.t)>f.halfLifeDays*86400000;
+    return {id:f.id,actor:actorOf(f),text:f.text,private:f.visibility==='private',pinned:!!f.pinned,stale,
+      updatedAt:f.updatedAt,conflict:f.conflictWith||conflict?.id,parked:!!f.conflictWith};
+  }).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||Number(!!b.conflict)-Number(!!a.conflict)||String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
 export async function loadFacts(home) {
   const pub = (await readJsonl(home.factsPath)).map(normalizeFact);
   const priv = (await readJsonl(privateFactsPath(home))).map(normalizeFact);
@@ -317,7 +356,7 @@ async function fileUpdatedAt(path, metaUpdatedAt) {
 /** Panel/distillation view of the Wiki shelf (§7 T2). */
 export const listWikiPages = (home) => readWikiPages(home);
 
-async function readWikiPages(home) {
+async function readWikiPages(home,graphDates=false) {
   let names;
   try {
     names = await readdir(home.wikiDir);
@@ -343,7 +382,7 @@ async function readWikiPages(home) {
       updatedAt: await fileUpdatedAt(path, meta.updatedAt),
       // DSH rejects tool results whose own keys hold undefined ("value is not lossless
       // JSON"), so an absent createdAt must be null, never an undefined-valued key.
-      createdAt: str(meta.createdAt) || null,
+      ...(graphDates?await wikiDate(path,slug,meta):{createdAt:str(meta.createdAt)||null}),
       content: body.trim(),
     });
   }
@@ -401,6 +440,7 @@ export async function readEpisodes(home, { includePrivate = false } = {}) {
         title: str(meta.title),
         file,
         visibility: vis,
+        createdAt: str(meta.createdAt) || null,
         body: body.trim(),
         updatedAt,
       });
@@ -601,7 +641,8 @@ export async function retainFact(home, input = {}) {
       kind,
       decayClass,
       text: scrubbedText,
-      t: str(input.t) || iso,
+      t: str(input.t) || prev?.t || iso,
+      actor:actorOf({actor:input.actor??prev?.actor,text:content}),
       salience,
       confidence,
       evidence: Array.isArray(input.evidence) ? input.evidence.map(str).filter(Boolean) : [],
@@ -661,7 +702,7 @@ export async function retainFact(home, input = {}) {
         let opened = false;
         for (const old of list) {
           if (!isActive(old) || old.id === id || old.decayClass !== fact.decayClass) continue;
-          if (old.conflictWith) continue;
+          if (old.conflictWith||actorOf(old)!==actorOf(fact)) continue;
           const sim = similarityOf(tokens, keywordScore(tokens, old.text));
           if (sim < 0.6 || !polarityOpposite(fact.text, old.text)) continue;
           // Handoff / system-noise pairs: keep the incoming row, retire the old —
@@ -736,6 +777,7 @@ export async function upsertSessionEpisode(home, input = {}) {
     const nowMs = resolveNow(input.nowMs);
     const iso = new Date(nowMs).toISOString();
     const file = sessionEpisodePath(home, sessionId);
+    const prior=await readText(file)
     const safeTitle = pick('title', title);
     const safeContent = pick('content', content);
     const heading = safeTitle || sessionId;
@@ -747,6 +789,7 @@ export async function upsertSessionEpisode(home, input = {}) {
           kind,
           sessionId,
           title: safeTitle,
+          createdAt: prior ? parseDoc(prior).meta.createdAt||null : iso,
           workspaceId: str(input.workspaceId).trim(),
           visibility: isPrivate ? 'private' : 'syncable',
           updatedAt: iso,
@@ -833,6 +876,8 @@ export async function reflectToWiki(home, input = {}) {
   return withLock(home, async () => {
     const updatedAt = new Date(resolveNow(input.nowMs)).toISOString();
     const links = extractWikiLinks(check.scrubbed.content).filter((l) => l !== slug);
+    const before=await readText(wikiPagePath(home,slug))
+    const first=before?await wikiDate(wikiPagePath(home,slug),slug,parseDoc(before).meta):{createdAt:updatedAt}
     const page = {
       slug,
       title: check.scrubbed.title.trim(),
@@ -844,7 +889,7 @@ export async function reflectToWiki(home, input = {}) {
     const sourceFactIds = Array.isArray(input.sourceFactIds) ? input.sourceFactIds.map(str).filter(Boolean) : [];
     await atomicWrite(
       wikiPagePath(home, slug),
-      serializeDoc({ ...page, sourceFactIds }, check.scrubbed.content)
+      serializeDoc({ ...page,firstAt:first.createdAt,dateEstimated:!!first.dateEstimated, sourceFactIds }, check.scrubbed.content)
     );
     await rebuildWikiIndex(home);
     return { ok: true, page };
@@ -931,22 +976,26 @@ export async function recallMemory(home, query, options = {}) {
       ...pub.filter(isActive).map((f) => ({ f, store: 'pub' })),
       ...(includePrivate ? priv.filter(isActive).map((f) => ({ f, store: 'priv' })) : []),
     ];
+    const pages = await readWikiPages(home);
+    const recallRoutes=routesFor(String(query),pages,nowMs)
     const scored = [];
     for (const c of candidates) {
       // v3 (§3.2): score the contract text once — v2 double-counted topic/content.
       const kw = keywordScore(tokens, c.f.text);
-      if (kw <= threshold) continue;
+      const routes=recallRoutes(c.f)
+      if (kw <= threshold && !routes.length) continue;
+      if(kw>threshold)routes.push('关键词')
       // Design §4: 0.55 similarity + 0.25 salience + 0.15 recency + 0.05 relationship.
       const { score, parts } = recallScore({
-        similarity: similarityOf(tokens, kw),
+        similarity: Math.max(similarityOf(tokens, kw),routes.some(r=>r!=='近期'&&r!=='关键词')?0.42:0),
         fact: c.f,
         nowMs,
         relationship,
         coEvent: coEventOf(c.f, events, nowMs),
       });
-      scored.push({ ...c, score, parts });
+      scored.push({ ...c, score, parts,routes });
     }
-    scored.sort((a, b) => b.score - a.score);
+    scored.sort((a, b) => Number(!!b.f.pinned) - Number(!!a.f.pinned) || b.score - a.score);
     const top = scored.slice(0, limit);
 
     if (options.reinforce === true && top.length) {
@@ -961,7 +1010,7 @@ export async function recallMemory(home, query, options = {}) {
       if (hit.priv.size) await writeJsonl(privateFactsPath(home), priv);
     }
     const facts = top.map((t) => ({
-      ...t.f,
+      ...t.f,actor:actorOf(t.f),routes:t.routes,
       score: round(t.score),
       scoreParts: {
         similarity: round(t.parts.similarity),
@@ -973,7 +1022,6 @@ export async function recallMemory(home, query, options = {}) {
     }));
 
     // Wiki + 1-hop links
-    const pages = await readWikiPages(home);
     const byslug = new Map(pages.map((p) => [p.slug, p]));
     const wikiHits = [];
     for (const p of pages) {
@@ -1577,8 +1625,8 @@ export async function composePresenceDigest(home, options = {}) {
   const title =
     gender === 'male' ? '# 他此刻记得' : gender === 'female' ? '# 她此刻记得' : '# 我此刻记得';
   const classLabel = { preference: '偏好', fact: '事实', promise: '承诺', event: '经历', emotion: '情绪' };
-  const renderFacts = (facts) => facts.map((f) => `- ${classLabel[f.decayClass] || '记忆'}：${clipText(f.text, 70)}`).join('\n');
-  const anchorLines = anchors.map((f) => `- ${classLabel[f.decayClass] || '记忆'}：${clipText(f.text, 70)}`);
+  const renderFacts = (facts) => facts.map((f) => `- ${classLabel[f.decayClass] || '记忆'}：[${roles[actorOf(f)]}] ${clipText(f.text, 70)}`).join('\n');
+  const anchorLines = anchors.map((f) => `- ${classLabel[f.decayClass] || '记忆'}：[${roles[actorOf(f)]}] ${clipText(f.text, 70)}`);
 
   const lines = [title];
   lines.push(...promiseLines);
@@ -1977,6 +2025,7 @@ const COLORS = Object.freeze({
   memento: '#e09a3e',
 });
 const PULSE = Object.freeze({
+  dream_source:'#9c9bf8',
   wiki_link: '#00f2fe',
   topic_cluster: '#4facfe',
   warp_sync_beam: '#b721ff',
@@ -2023,7 +2072,7 @@ export async function buildNeuralGraph(home, options = {}) {
   const syncedIds = options.syncedIds ? new Set(options.syncedIds) : null;
   const capabilities = Array.isArray(options.remoteCapabilities) ? options.remoteCapabilities : [];
 
-  const pages = (await readWikiPages(home)).sort((a, b) => (a.slug < b.slug ? -1 : 1));
+  const pages = (await readWikiPages(home,true)).sort((a, b) => (a.slug < b.slug ? -1 : 1));
   const { pub, priv } = await loadFacts(home);
   const cmp = (a, b) => (a.createdAt === b.createdAt ? (a.id < b.id ? -1 : 1) : a.createdAt < b.createdAt ? -1 : 1);
   const facts = pub.filter(isActive).sort(cmp);
@@ -2042,6 +2091,9 @@ export async function buildNeuralGraph(home, options = {}) {
     synapses.push({ id, source, target, kind, strength: round(strength, 3), pulseColor: PULSE[kind] });
   };
 
+  await recoverDates(home,eps)
+  if(options.deriveTopics)groupTopics(pages,facts)
+  const themes=pages.filter(p=>!dream(p))
   // --- Wiki stars (inner core) ---
   const wikiNode = new Map();
   const childCount = new Map();
@@ -2063,7 +2115,7 @@ export async function buildNeuralGraph(home, options = {}) {
       summary: p.summary || shorten(p.content),
       content: p.content,
       updatedAt: p.updatedAt,
-      createdAt: p.createdAt,
+      createdAt: p.createdAt,dateEstimated:!!p.dateEstimated,
       // self-arc hugs the core (smaller radius) so it reads as the protagonist hub
       position: fibSphere(i, pages.length, isSelfArc ? CORE_RADIUS * 0.55 : CORE_RADIUS),
     };
@@ -2079,15 +2131,15 @@ export async function buildNeuralGraph(home, options = {}) {
 
   // --- Facts orbit their wiki star (topic cluster) ---
   const sourceOwner = new Map();
-  for (const p of pages) for (const id of p.sourceFactIds) if (!sourceOwner.has(id)) sourceOwner.set(id, p.slug);
-  const titleIndex = pages.map((p) => ({ slug: p.slug, title: p.title.toLowerCase() }));
+  for (const p of themes) for (const id of p.sourceFactIds) if (!sourceOwner.has(id)) sourceOwner.set(id, p.slug);
+  const titleIndex = themes.map((p) => ({ slug: p.slug, title: p.title.toLowerCase() }));
   const parentOf = (f) => {
     const owner = sourceOwner.get(f.id);
     if (owner) return owner;
     const topic = str(f.topic).trim().toLowerCase();
     if (!topic) return null;
     const bySlug = sanitizeSlug(topic);
-    if (wikiNode.has(bySlug)) return bySlug;
+    if (themes.some(p=>p.slug===bySlug)) return bySlug;
     const exact = titleIndex.find((t) => t.title === topic);
     if (exact) return exact.slug;
     const fuzzy = titleIndex.find((t) => t.title.length >= 2 && (t.title.includes(topic) || topic.includes(t.title)));
@@ -2123,6 +2175,8 @@ export async function buildNeuralGraph(home, options = {}) {
     factNodes.push(node);
     nodes.push(node);
   }
+  const publicIds=new Set(facts.map(f=>f.id))
+  for(const p of pages.filter(dream))for(const id of p.sourceFactIds)if(publicIds.has(id))addSynapse('dream_source',id,'wiki:'+p.slug,0.35)
   orphans.forEach((n, i) => {
     n.position = fibSphere(i, orphans.length, ORPHAN_RADIUS);
   });
@@ -2173,6 +2227,8 @@ export async function buildNeuralGraph(home, options = {}) {
         synced: false,
         summary: shorten(e.body.replace(/^#.*$/m, '').replace(/^##.*$/gm, '')),
         content: e.body,
+        dateEstimated: (isSession || isTranscript) && !e.createdAt,
+        createdAt: isSession || isTranscript ? (e.createdAt || e.updatedAt) : e.date+'T00:00:00',
         updatedAt: e.updatedAt,
         position: helixPos(i, group.length, center),
       };
@@ -2209,6 +2265,7 @@ export async function buildNeuralGraph(home, options = {}) {
       synced: m.synced === true || str(m.source) === 'cloud',
       summary,
       content: summary,
+      createdAt: m.createdAt || null,
       updatedAt,
       position: fibSphere(i, Math.max(1, mementos.length), MEMENTO_RADIUS, MEMENTO_CENTER),
     });
@@ -2298,7 +2355,7 @@ function factToNode(f, nowMs, kind, zone, color) {
   const importance = clamp(Number(f.importance) || 3, 1, 5);
   return {
     id: f.id,
-    label: f.topic,
+    label: f.topic,actor:actorOf(f),
     kind,
     zone,
     color,

@@ -19,6 +19,10 @@ export function createOfficialSync({ home, cfg = {}, warn, now = Date.now }) {
   const ready = !path ? Promise.resolve() : readFile(path, 'utf8').then(raw => {
     const cache = JSON.parse(raw);
     if (validRates(cache.rates)) rules.rates = cache.rates;
+    if (Array.isArray(cache.history) && cache.history.every((v,i) =>
+      Number.isSafeInteger(v?.until) && v.until > (cache.history[i-1]?.until ?? 0) && validRates(v.rates))) {
+      rules.history = cache.history;
+    }
     for (const [year, dates] of Object.entries(cache.holidays || {})) {
       if (/^\d{4}$/.test(year) && validDates(year, dates)) rules.holidays[year] = dates;
     }
@@ -56,7 +60,14 @@ export function createOfficialSync({ home, cfg = {}, warn, now = Date.now }) {
       if (!force && (prices ? rules.rates : rules.holidays[key]) && checked[key] <= at &&
           at - checked[key] < (prices ? hours : 24)*3600000) return;
       try {
-        if (prices) next.rates = parsePrices(await get(priceUrl));
+        if (prices) {
+          const rates = parsePrices(await get(priceUrl));
+          if (rules.rates && JSON.stringify(rules.rates) !== JSON.stringify(rates)) {
+            if (at <= (rules.history?.at(-1)?.until ?? 0)) throw new Error('系统时间异常');
+            next.history = [...(rules.history ?? []), { until: at, rates: rules.rates }];
+          }
+          next.rates = rates;
+        }
         else next.holidays[key] = await calendar(key);
         stamps[key] = at;
       } catch (err) {

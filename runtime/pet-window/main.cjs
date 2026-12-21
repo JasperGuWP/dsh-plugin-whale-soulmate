@@ -36,7 +36,7 @@ function createWindow() {
     const b = d.bounds
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), r: Math.max(a.r, b.x + b.width), b: Math.max(a.b, b.y + b.height) }
   }, { x: Infinity, y: Infinity, r: -Infinity, b: -Infinity })
-  const rel = displays.map((d) => ({ x: d.bounds.x - hull.x, y: d.bounds.y - hull.y, w: d.bounds.width, h: d.bounds.height }))
+  const rel = displays.map((d) => ({ x: d.bounds.x - hull.x, y: d.bounds.y - hull.y, w: d.bounds.width, h: d.bounds.height, bottom:d.workArea.y+d.workArea.height-hull.y }))
   const area = { x: hull.x, y: hull.y, width: hull.r - hull.x, height: hull.b - hull.y }
   win = new BrowserWindow({
     x: area.x,
@@ -96,6 +96,7 @@ function createWindow() {
   }
   const target = new URL(url)
   target.searchParams.set('screens', JSON.stringify(rel))
+  require('./voice.cjs').install(win,target)
   win.loadURL(target.toString()).catch((error) => {
     console.error('[soulmate-pet-window] page load failed:', error)
     app.quit()
@@ -111,6 +112,19 @@ app.whenReady().then(() => {
   ipcMain.on('pet-window:body', (_event, payload) => {
     body = payload && payload.rect ? { rect: payload.rect, busy: !!payload.busy, hit: !!payload.hit } : null
   })
+  let stop, hidden=false
+  function avoid(full){
+    if(!win||win.isDestroyed()||full===hidden)return
+    hidden=full
+    if(full)win.hide()
+    else {win.showInactive();reassertIgnore()}
+  }
+  ipcMain.on('pet-window:avoid',(event,on)=>{
+    if(process.platform!=='win32'||event.sender!==win?.webContents)return
+    if(on&&!stop)stop=require('./fullscreen.cjs').monitor(avoid)
+    if(!on&&stop){stop();stop=null;avoid(false)}
+  })
+  app.on('before-quit',()=>stop?.())
   createWindow()
   let ticks = 0
   const timer = setInterval(() => {

@@ -3,6 +3,8 @@
 // (config.usage.dailyAutoTokenCap). User-initiated calls are recorded but never refused.
 // Also owns the panel's usage snapshot and the host-model catalogue probe.
 
+import { saveVisionImage } from './vision.mjs';
+import { createRebuild } from './billing-rebuild.mjs';
 import { createOfficialSync } from './official-sync.mjs';
 import { createWallet, readTurn, tariff } from './cost-detail.mjs';
 import { loadConfig, saveConfigAuto } from '../state.mjs';
@@ -22,7 +24,7 @@ import { isPriceEntry, resolvePrice } from '../billing.mjs';
 import { createBillingRuntime } from './billing-runtime.mjs';
 import { errMsg, str } from '../small-utils.mjs';
 
-export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, desktopSelection, getProfileContext, ctx }) {
+export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, getAttachments, desktopSelection, getProfileContext, ctx }) {
   const sync = createOfficialSync({ home, cfg, warn });
   const loadUsageConfig = async () => {
     await sync.ready;
@@ -41,6 +43,8 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
         enabled: b.enabled !== false,
         showCard: b.showCard !== false,
         autoSync: b.autoSync !== false,
+        turnLimit:b.turnLimit ?? 0, burstLimit:b.burstLimit ?? 0,
+        monthlyBudget: b.monthlyBudget ?? 0, lowBalance: b.lowBalance ?? 0,
         official: sync.read(),
         displayCurrency: ['CNY', 'USD'].includes(str(b.displayCurrency).toUpperCase())
           ? str(b.displayCurrency).toUpperCase()
@@ -50,13 +54,24 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
     };
   };
 
-  const billingRuntime = createBillingRuntime({ ctx, home, loadUsageConfig, getProfileContext, desktopSelection, pushEvent, warn });
-  const { vendorOf, getBillingSnapshot, getRangeBill, getTurnCost } = billingRuntime;
-  const wallet = createWallet(ctx);
+  const wallet = createWallet(ctx, (cfg?.walletCacheSeconds ?? 15) * 1000);
+  const billingRuntime = createBillingRuntime({ ctx, home, loadUsageConfig, getProfileContext, desktopSelection,
+    pushEvent(type, data) { if (type === 'usage') wallet.invalidate(); pushEvent?.(type, data); }, warn });
+  const { vendorOf, getBillingSnapshot, getRangeBill: range, getTurnCost } = billingRuntime;
+  async function getRangeBill(options) {
+    const bill = await range(options);
+    if (!bill.enabled) return bill;
+    const card = await getBillingSnapshot();
+    const balance = await wallet.read();
+    return { ...bill, spending: card.spending, extras:card.extras, balance,
+      reconciliation: await billingRuntime.compareBalance(balance,wallet.epoch()) };
+  }
   async function sidebarCost() {
     const card = await getBillingSnapshot();
     if (!card.enabled || !card.showCard) return card;
-    return { ...card, tariff: tariff(Date.now(), sync.read()), balance: await wallet.read() };
+    const balance = await wallet.read();
+    await billingRuntime.compareBalance(balance,wallet.epoch());
+    return { ...card, tariff: tariff(Date.now(), sync.read()), balance };
   }
   async function turnDetails(query) {
     return readTurn(query, sessionController?.(), (await loadUsageConfig()).billing, vendorOf);
@@ -75,6 +90,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
   const recordUsage = async (row) => {
     const res = row.messageId ? await billingRuntime.recordMessage(row) : await appendUsageRow(home.usagePath, row);
     if (res.duplicate) return res;
+    if (res.ok && !row.blocked) wallet.invalidate();
     if (!res.ok) warn('usage ledger append failed', res.error);
     // Cheap wake-up for the cost card and the usage tab: they watch this feed, so a new
     // call shows up within a poll instead of when the next slow timer happens to fire.
@@ -141,14 +157,15 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       provider: resultProvider || str(provider) || live.provider,
     };
     const vendor = vendorOf(route.provider);
-    const price = cfgUsage.billing.enabled
-      ? resolvePrice({ ...route, vendor }, { overrides: cfgUsage.billing.prices, official: cfgUsage.billing.official, atMs: Date.now() })
+    const nowMs = out?.billingTime ?? Date.now();
+    const price = cfgUsage.billing.enabled && !(error && str(kind).startsWith('screen'))
+      ? resolvePrice({ ...route, vendor }, { overrides: cfgUsage.billing.prices, official: cfgUsage.billing.official, atMs: nowMs })
       : null;
     const row = buildUsageRow({
-      kind, trigger, usage, vendor, price,
+      nowMs, kind, trigger, usage, vendor, price,
       prompt: str(prompt),
       reply: replyText || str(fallbackReply),
-      note: error ? `call failed: ${errMsg(error)}` : capCheck.reason,
+      note: error ? (str(kind).startsWith('screen') ? 'vision call failed' : `call failed: ${errMsg(error)}`) : capCheck.reason,
       model: route.model,
       provider: route.provider,
     });
@@ -202,7 +219,8 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
   }
 
   /** One-shot text generation for dream/distill; injectable via cfg.llmOneShot for tests. */
-  async function oneShotLlm({ prompt, modelId, kind }) {
+  async function oneShotLlm({ prompt, modelId, kind, image, providerId }) {
+    const content=[{ type:'text',text:prompt }]
     // Every return path carries the route it actually used, so `meteredCall` can price the
     // row without guessing. Consumers read `.text`; the extra fields are inert for them.
     const withRoute = (result, route = {}) => {
@@ -216,17 +234,18 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       };
     };
     if (typeof cfg.llmOneShot === 'function') {
-      return withRoute(await cfg.llmOneShot({ prompt, modelId, kind }), { model: modelId });
+      return withRoute(await cfg.llmOneShot({ prompt, modelId, kind, ...(image?{image}:{}),...(providerId?{provider:providerId}:{}) }), { model: modelId });
     }
+    if (image) content.push(await saveVisionImage(getAttachments?.(),image));
     // User decision (2026-11-24): every internal call defaults to the model currently
     // selected in the DSH conversation picker. An explicit modelId (a per-feature
     // setting the user filled in) still wins; auto-cheapest is only the last resort.
     const live = typeof desktopSelection?.current === 'function' ? desktopSelection.current() : undefined;
     if (!str(modelId).trim() && live?.model) modelId = str(live.model);
     const controller = sessionController();
-    if (typeof controller?.generateReply === 'function') {
-      const res = await controller.generateReply({ text: prompt, model: modelId, purpose: kind });
-      return withRoute(res, { model: modelId, provider: live?.provider });
+    if (!providerId && typeof controller?.generateReply === 'function') {
+      const res = await controller.generateReply({ text: prompt, model: modelId, purpose: kind, ...(image?{content}:{}) });
+      return withRoute(res, { model: modelId, provider: providerId||live?.provider });
     }
     // Desktop hosts expose no generateReply. The real host `llm` service is an adapter
     // registry with a streaming API — llm.stream({provider, model, messages, …}) yields
@@ -234,7 +253,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
     // this surface; a real install failed 139 IM proactive attempts in a row.)
     const llm = typeof getLlm === 'function' ? getLlm() : null;
     if (llm && typeof llm.stream === 'function') {
-      let provider = str(live?.provider);
+      let provider = str(providerId||live?.provider);
       let model = str(modelId);
       // The live selection already names its provider. With an explicit modelId but no
       // live provider, resolve that exact model's provider from the catalog — never a
@@ -263,7 +282,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
         for await (const chunk of llm.stream({
           provider: p,
           model: m,
-          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+          messages: [{ role: 'user', content }],
           purpose: kind,
           ...(liveSessionId && p === str(live?.provider) ? { sessionId: liveSessionId } : {}),
           ...(effort ? { reasoningEffort: effort } : {}),
@@ -288,7 +307,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       // user (toast + audit) — never a silent substitution.
       const retriable = (f) => f?.kind === 'error'
         && (/UNKNOWN_MODEL|AUTH|QUOTA|RATE|EXHAUST|INVALID/i.test(`${str(f.failure?.code)} ${str(f.failure?.message)}`));
-      if (!text.trim() && retriable(finish)) {
+      if (!image && kind!=='voice' && !text.trim() && retriable(finish)) {
         const fromRoute = `${provider}/${model}`;
         const fromReason = str(finish?.failure?.message) || str(finish?.failure?.code) || 'provider error';
         try {
@@ -328,12 +347,12 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       return { text, usage, model, provider };
     }
     if (llm && typeof llm.chat === 'function') {
-      const res = await llm.chat({ model: modelId, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }], purpose: kind });
-      return withRoute(res, { model: modelId, provider: live?.provider });
+      const res = await llm.chat({ ...(providerId?{provider:providerId}:{}), model: modelId, messages: [{ role: 'user', content }], purpose: kind });
+      return withRoute(res, { model: modelId, provider: providerId||live?.provider });
     }
-    if (llm && typeof llm.complete === 'function') {
+    if (!image && llm && typeof llm.complete === 'function') {
       const res = await llm.complete({ model: modelId, prompt, purpose: kind });
-      return withRoute(res, { model: modelId, provider: live?.provider });
+      return withRoute(res, { model: modelId, provider: providerId||live?.provider });
     }
     throw new Error('[soulmate] no llm one-shot available');
   }
@@ -491,6 +510,11 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
         throw new Error('[soulmate] usage.billing must be an object');
       }
       const nextBilling = {};
+      for (const key of ['monthlyBudget', 'lowBalance','turnLimit','burstLimit']) {
+        if (b[key] === undefined) continue;
+        if (!Number.isFinite(b[key]) || b[key] < 0) throw new Error('预算与余额提醒须为非负金额');
+        nextBilling[key] = b[key];
+      }
       if (b.enabled !== undefined) {
         if (typeof b.enabled !== 'boolean') throw new Error('[soulmate] usage.billing.enabled must be a boolean');
         nextBilling.enabled = b.enabled;
@@ -548,6 +572,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
               .map(([s, e]) => [Number(s), Number(e)]);
           }
           if (entry.tzOffsetMinutes !== undefined) clean.tzOffsetMinutes = Number(entry.tzOffsetMinutes);
+          if (entry.cnHolidays===true) clean.cnHolidays=true;
           if (entry.weekdaysOnly !== undefined) clean.weekdaysOnly = entry.weekdaysOnly === true;
           return clean;
         });
@@ -562,6 +587,9 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
   }
 
   return { meteredCall, listHostModels, oneShotLlm, kindBudget, getUsageSnapshot, getBillingSnapshot, getRangeBill, getTurnCost,
+    rebuild: createRebuild({ home, loadUsageConfig, vendorOf, sessionsDir:cfg?.sessionsDir || ctx?.get?.('dshHomePath')?.('sessions'),keep:cfg?.ledgerBackups }),
+    sessionBill: billingRuntime.sessionBill,
+    holidays:()=>sync.read().holidays,
     startSync: sync.start, async syncPrices() {
       await sync.sync(true);
       const config = await loadUsageConfig();

@@ -8,6 +8,17 @@ export function usageRoutes({ usage }) {
   const { getUsageSnapshot, getBillingSnapshot, getRangeBill, getTurnCost, setUsageConfig } = usage;
   return [
     {
+      method: 'GET', paths: ['/dsh-soulmate/api/usage/session'],
+      handler: async ({query}) => jsonOut(200, await usage.sessionBill(query.get('sessionId'))),
+    },
+    {
+      method: 'POST', paths: ['/dsh-soulmate/api/usage/rebuild'],
+      handler: async () => {
+        try { return jsonOut(200,await usage.rebuild()); }
+        catch { return jsonOut(500,{ok:false,error:'重算未完成，原账本已保留。请检查会话文件与磁盘权限。'}); }
+      },
+    },
+    {
       method: 'GET',
       paths: ['/dsh-soulmate/api/usage'],
       handler: async () => jsonOut(200, await getUsageSnapshot()),

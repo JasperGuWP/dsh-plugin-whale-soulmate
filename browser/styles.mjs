@@ -1,3 +1,4 @@
+const {ARCADE_CSS}=require('./styles-arcade.mjs')
 // The plugin stylesheet: injected once on apply, removed on dispose.
 const { CSS_KEY } = require('./util.mjs')
 const { BILLING_CSS } = require('./styles-billing.mjs')
@@ -204,6 +205,23 @@ const { BILLING_CSS } = require('./styles-billing.mjs')
 /* ---- sidebar panel: the persona workshop (host design tokens, light + dark) ---- */
 /* No top padding on the scrollport: sticky tabs + padding-top left a see-through
    strip where card text scrolled through (the "中间空隙"). Top inset lives on the wrap. */
+
+.sm-life{--lc:#5075f7;display:grid;gap:14px;line-height:1.65;font-size:13px;min-width:0}
+.sm-life header{border-radius:20px;padding:20px;background:radial-gradient(ellipse at 90% -60%,#9fe0ff,transparent 70%),linear-gradient(115deg,#3553c8,#6264ec);color:white}
+.sm-life header b{display:block;font-size:21px;letter-spacing:1px}
+.sm-life nav,.sm-life footer{display:flex;gap:6px;flex-wrap:wrap}
+.sm-life section{display:grid;gap:10px;align-content:start;border:1px solid #7892d732;padding:16px;border-radius:17px;background:#7f9fff09;min-width:0}
+.sm-life strong{font-size:15px}.sm-life small{font-size:12px;opacity:.78;overflow-wrap:anywhere}
+.sm-life .lc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:9px}
+.sm-life label,.sm-life article{padding:10px 12px;background:#7697ff11;border-radius:11px;overflow-wrap:anywhere}
+.sm-life label{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.sm-life button,.sm-life input,.sm-life select,.sm-life textarea{border-radius:10px;border:1px solid #819ded40;padding:7px 11px;background:transparent;color:inherit;font:inherit;min-width:0;max-width:100%;box-sizing:border-box}
+.sm-life button{cursor:pointer;transition:background .15s}.sm-life button:hover{background:#7e9bff26}.sm-life button[aria-pressed=true]{background:var(--lc);color:white}
+.sm-life input{accent-color:var(--lc)}.sm-life option{background:Canvas;color:CanvasText}
+.sm-life video,.sm-life img{width:100%;height:185px;object-fit:contain;background:radial-gradient(ellipse,#a9caff44,transparent 70%);border-radius:14px}
+.sm-life code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.sm-life progress{width:100%;accent-color:var(--lc)}
+
+${ARCADE_CSS}
 .sm-panel{height:100%;box-sizing:border-box;overflow-y:auto;padding:0 32px 96px;color:var(--dsw-alias-label-primary,inherit);font-family:var(--dsw-font-family,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif);font-size:14px;line-height:1.6}
 .sm-panel *{box-sizing:border-box}
 .sm-panel-wrap{max-width:840px;margin:0 auto;padding-top:28px;display:flex;flex-direction:column;gap:14px}
@@ -497,19 +515,9 @@ video.sm-sprite-preview{background:transparent;object-fit:contain;object-positio
 .sm-exp-h{margin:0;font-size:12px;font-weight:650;color:var(--sm-ink,#0f1115)}
 .sm-exp-note{margin:0;font-size:11.5px;line-height:1.5;color:var(--sm-ink2,#4e5561)}
 /* 星图全屏覆盖层：顶边让出宿主标题栏；操作组贴右（不再留 120px 假窗控空隙） */
-.sm-sky-overlay{position:fixed;top:max(40px,env(titlebar-area-height,0px));right:0;bottom:0;left:0;z-index:9999;background:rgba(3,5,9,.96);display:flex;flex-direction:column;padding:10px 14px 12px;gap:8px;box-sizing:border-box}
-.sm-sky-bar{display:flex;align-items:center;gap:12px;min-height:32px;color:#dfe8ff;font:13px ui-monospace,Menlo,monospace}
-.sm-sky-bar>b{flex:none;font-weight:600;letter-spacing:.02em;white-space:nowrap}
-.sm-sky-status{flex:1;min-width:0;font-size:12px;color:rgba(180,200,240,.72);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sm-sky-actions{display:flex;align-items:center;gap:8px;flex:none;margin-left:auto}
-.sm-sky-actions .sm-btn{height:28px;padding:0 12px;border:1px solid rgba(168,200,255,.28);border-radius:8px;background:rgba(255,255,255,.06);color:rgba(220,230,255,.92);font:inherit;font-size:12px;line-height:1;box-shadow:none}
-.sm-sky-actions .sm-btn:hover{background:rgba(255,255,255,.11);border-color:rgba(168,200,255,.46);color:#eef3ff}
-.sm-sky-actions .sm-btn:active{background:rgba(255,255,255,.16)}
-.sm-sky-actions .sm-btn.sm-sky-close{border-color:rgba(168,200,255,.4);background:rgba(110,150,255,.16)}
-.sm-sky-actions .sm-btn.sm-sky-close:hover{background:rgba(110,150,255,.24)}
-.sm-sky-kbd{margin-left:6px;padding:1px 5px;border:1px solid rgba(168,200,255,.28);border-radius:4px;font-size:10px;letter-spacing:.04em;color:rgba(190,210,255,.72);line-height:1.2}
-.sm-sky-full{flex:1;width:100%;min-height:0;display:block;border-radius:10px;background:#05070f;cursor:grab;touch-action:none}
-.sm-sky-hint{margin:0;font-size:11px;color:rgba(150,170,220,.55);text-align:center}
+.sm-sky-overlay{position:fixed;inset:max(40px,env(titlebar-area-height,0px)) 0 0;z-index:9999;background:#060f27}
+.sm-neuron-canvas{border-radius:16px;box-shadow:0 8px 22px #162c6920;touch-action:none}
+.sm-neuron-lead .sm-neuron-pop{background:linear-gradient(115deg,#365feb,#328bed);border:none;color:#fff;border-radius:10px;padding:6px 14px}
 /* 冲浪：平台分列 + 日志卡 */
 .sm-surf-page{display:flex;flex-direction:column;gap:12px;grid-column:1/-1}
 .sm-surf-gate,.sm-dsbot-gate{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:18px 16px}

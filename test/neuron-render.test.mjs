@@ -268,3 +268,18 @@ test('neuron: layout coreExtent ignores the private corner', async () => {
   const privD = Math.hypot(priv.x, priv.y, priv.z);
   assert.ok(privD > l.coreExtent * 0.9, 'private corner sits outside the living core');
 });
+test('spiral: both arms carry dated dreams without changing the links or input order',async()=>{
+  const {layoutMemoryGalaxy}=await loadNeuron()
+  const nodes=Array.from({length:10},(_,i)=>({id:'wiki:dream-'+i,kind:'wiki_star'}))
+  const g={nodes,synapses:[]}
+  const l=layoutMemoryGalaxy(g)
+  const reverse=layoutMemoryGalaxy({nodes:nodes.slice().reverse()})
+  assert.ok(l.spiral)
+  for(const n of nodes)assert.deepEqual(l.world.get(n.id),reverse.world.get(n.id))
+  for(let i=0;i<10;i+=2){
+    const a=l.world.get(nodes[i].id),b=l.world.get(nodes[i+1].id)
+    assert.ok(a.x*b.x+a.z*b.z<0)
+  }
+  assert.equal(g.synapses.length,0)
+  assert.equal(nodes[0].id,'wiki:dream-0')
+})

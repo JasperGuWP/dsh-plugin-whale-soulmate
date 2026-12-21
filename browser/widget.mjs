@@ -51,15 +51,17 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       function pickSay(pool) {
         return pool[Math.floor(Math.random() * pool.length)] || pool[0]
       }
-      function petGesture(kind) {
+      function petGesture(kind,e) {
+        const cue=extras.gesture(e,kind)
         const t = performance.now()
         if (kind === 'tap') {
           petEvent('click', t)
-          doInteract('tap', pickSay(gesturePool('tap')))
+          doInteract('tap', cue.text||pickSay(gesturePool('tap')))
         } else {
           petEvent('dblclick', t)
-          doInteract('nuzzle', pickSay(gesturePool('nuzzle')))
+          doInteract('nuzzle', cue.text||pickSay(gesturePool('nuzzle')))
         }
+        if(pet)petEnter(pet.m,cue.action,t)
       }
       // Free-floating sticker: 16:9 stage + hit box (video fills stage; PNG only as fallback).
       const petStage = createPetStage({ spriteImg, canvas })
@@ -73,14 +75,14 @@ const { createPetBubble } = require('./pet-bubble.mjs')
           return
         }
         clearTimeout(petClickTimer)
-        petClickTimer = setTimeout(() => petGesture('tap'), 280)
+        petClickTimer = setTimeout(() => petGesture('tap',e), 280)
       })
       hitEl.addEventListener('dblclick', (e) => {
         e.preventDefault()
         clearTimeout(petClickTimer)
         petClickTimer = 0
         if (swallowClick) { swallowClick = false; return }
-        petGesture('nuzzle')
+        petGesture('nuzzle',e)
       })
       const card = el('div', { class: 'sm-card sm-card-avatar' }, [
         stageEl,
@@ -160,7 +162,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       }
       function petCfgOf(snap) {
         const p = snap && snap.config && snap.config.pet
-        return p && p.enabled ? { ...p, skinRevision: snap.petSkinRevision } : null
+        return p && p.enabled ? { ...p, skin:snap.autoSkin||p.skin, skinRevision: snap.petSkinRevision } : null
       }
       // 素材原生朝向按 state 声明(video.faces,缺省 left):镜像条件随之反转,
       // 否则原生朝右的 run 视频向左移动时不镜像=倒着跑。
@@ -240,6 +242,9 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       let lastBodySend = 0
       // 光标位置:宠物自己走/飞到静止光标底下时,靠它每帧重采 alpha,穿透判定不滞后
       let lastPointer = null
+      const extras=require('./pet-life.mjs').createPetLife({say:showPetSay,hit:hitEl,stage:stageEl,widget,screens:petWindowScreens,getPet:()=>pet,
+        act:name=>{if(pet)petEnter(pet.m,name,performance.now())},video:()=>petLayer?.frontVideo()||spriteImg,reduced:reducedMotion})
+      if(!petWindowBridge)hitEl.addEventListener('pointermove',e=>{lastPointer={x:e.clientX,y:e.clientY}})
       if (petWindowBridge) {
         window.addEventListener('pointermove', (e) => { lastPointer = { x: e.clientX, y: e.clientY } }, { passive: true })
         // 主进程每拍送光标(穿透期 forward 钩子可能失效,渲染端自己收不到 move)
@@ -293,7 +298,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
           const idleFor = t - m.lastAct
           if ((m.state === 'idle' || m.state === 'sit') && states.sleep && idleFor >= (Number(pet.cfg.sleepAfterIdleSec) || 300) * 1000) {
             petEnter(m, 'sleep', t)
-          } else if (m.state === 'idle' && pet.cfg.ambientWalk !== false && !reducedMotion() && states.walk
+          } else if (m.state === 'idle' && snapshot?.life?.options?.roam!==false && !snapshot?.life?.quiet && pet.cfg.ambientWalk !== false && !reducedMotion() && states.walk
             && idleFor >= (Number.isFinite(Number(pet.cfg.ambientWalkAfterSec)) ? Number(pet.cfg.ambientWalkAfterSec) : 15) * 1000
             && Math.random() < (Number.isFinite(Number(pet.cfg.ambientWalkChance)) ? Number(pet.cfg.ambientWalkChance) : 0.35)) {
             // 闲置自主散步:没人理她时自己走起来(walk 视频 + 位移)
@@ -466,6 +471,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       function render() {
         if (!snapshot) return
         const cfg = petCfgOf(snapshot)
+        if (pet && cfg) Object.assign(pet.cfg,{lowPower:cfg.lowPower,reactToModel:cfg.reactToModel})
         if (cfg && !pet && !petStarting) {
           petStarting = true
           startPet(cfg).then(() => { petStarting = false }, () => { petStarting = false })
@@ -494,12 +500,15 @@ const { createPetBubble } = require('./pet-bubble.mjs')
 
       /** The floating widget has no readouts, so a failed poll just backs off silently. */
 
+      let lastDraw=0, lastSignal=0
       function frame(time) {
         if (destroyed) return
+        extras.frame(time,lastPointer)
         if (petWindowBridge && time - lastBodySend > 100) {
           lastBodySend = time
           const base = widget.getBoundingClientRect()
-          const bubbleRect = petBubble && petBubble.visible() ? petBubble.rect() : null
+          const overlay=extras.rect(),bubble=petBubble && petBubble.visible() ? petBubble.rect() : null
+          const bubbleRect=overlay&&bubble?{top:Math.min(overlay.top,bubble.top),left:Math.min(overlay.left,bubble.left),right:Math.max(overlay.right,bubble.right),bottom:Math.max(overlay.bottom,bubble.bottom)}:overlay||bubble
           // The bubble can float over transparent window space; union its rect so the
           // main-process ignore pump keeps the pointer while it is over the bubble.
           let r = { x: base.x, y: base.y, w: base.width, h: base.height }
@@ -516,7 +525,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
           // busy 只算「手拿着」:m.dragging 在飞行期间也真(保持悬垂姿势),
           // 若把它当 busy,整窗会在飞行的几秒里收鼠标、挡住桌面点击。
           const busy = !!(pet && pet.m.dragging && !(petThrow && petThrow.active()))
-          const overBubble = !!(petBubble && lastPointer && petBubble.contains(lastPointer.x, lastPointer.y))
+          const overBubble = extras.contains(lastPointer)||!!(petBubble && lastPointer && petBubble.contains(lastPointer.x, lastPointer.y))
           // 包围盒内透明余量也要穿透:hit=光标当前像素是否不透明(素材未就绪时按透明)
           const hit = overBubble || (!!pet && !!lastPointer && isOpaquePetPixel({
             clientX: lastPointer.x,
@@ -527,6 +536,11 @@ const { createPetBubble } = require('./pet-bubble.mjs')
           }))
           petWindowBridge.setBody(r, busy, hit)
         }
+        if(pet?.cfg.lowPower && !pet.m.dragging && !petThrow?.active() && ['sleep','idle','sit'].includes(pet.m.state) && time-pet.m.lastAct>15000 && time-lastDraw<83){
+          rafId=requestAnimationFrame(frame)
+          return
+        }
+        lastDraw=time
         if (petThrow) petThrow.step(time)
         if (petMotion) petMotion.step(time)
         if (pet) petApplyFaces(time)
@@ -567,13 +581,23 @@ const { createPetBubble } = require('./pet-bubble.mjs')
         retryDelay = 2000
         clearTimeout(retryTimer)
         snapshot = data
+        petWindowBridge?.setAvoid?.(!!data.config?.pet?.avoidFullscreen)
         // Chat-driven acting: message → think loop; answer lands (petThinking drops) →
         // eureka immediately (interrupt think video — do not wait for loop end).
-        if (pet) {
-          const thinking = !!(data && data.petThinking)
+        extras.sync(data)
+        if (pet && !pet.m.dragging && data.life?.options?.tasks!==false && data.config?.pet?.reactToModel!==false) {
+          const signal=data.petSignal
+          if(signal && signal.seq!==lastSignal && (signal.key==='wait'||Date.now()-signal.at<10000)){
+            lastSignal=signal.seq
+            pet.m.lastAct=performance.now()
+            petEnter(pet.m,data.life?.options?.actions?.[signal.key]||signal.action,pet.m.lastAct)
+          }
+          const thinking = !!data.petThinking && !(signal?.action==='pout' && Date.now()-signal.at<8000)
           const phase = data && data.petTurnPhase
           const answerReady = !thinking || phase === 'done'
-          if (thinking && phase !== 'done' && pet.m.state !== 'think' && pet.m.state !== 'eureka') {
+          if(signal&&(data.life?.tasks?.length||Date.now()-signal.at<10000)){
+            // The cross-session signal owns the animation while work is active.
+          } else if (thinking && phase !== 'done' && pet.m.state !== 'think' && pet.m.state !== 'eureka') {
             petEvent('think', performance.now())
           } else if (answerReady && pet.m.state === 'think') {
             petEvent('eureka', performance.now())
@@ -653,6 +677,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       refresh()
 
       return function destroy() {
+        extras.destroy()
         destroyed = true
         clearTimeout(pollTimer)
         clearTimeout(retryTimer)

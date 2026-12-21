@@ -19,6 +19,9 @@ const KIND_LABEL = {
   distill: '周记整理',
   reflection: '反思',
   chat: '普通对话',
+  screen: '看图与看屏',
+  'screen-test': '视觉模型测试',
+  voice: '语音对话',
   tool: '工具',
 }
 
@@ -111,7 +114,7 @@ function usageCard(p) {
     // Cost statistics are their own component: own range state (time pills + custom + filters)
     // and /usage/range polling, independent of the token stats above.
     u.billing && u.billing.enabled ? hx(BillingStats, {
-      key: 'billstats', priceRevision: u.billing.priceRevision,
+      key: 'billstats', billing: cfg.billing, onSaved: p.onPricesSaved, priceRevision: u.billing.priceRevision,
     }) : null,
     u.billing?.enabled && cfg.billing ? hx(BillingPrices, {
       key: 'prices', billing: cfg.billing, prices: cfg.billing.prices, onSaved: p.onPricesSaved,

@@ -8,6 +8,7 @@ const { createWidget } = require('./widget.mjs')
 const { installWakeBubbleHider } = require('./wake-bubble-hide.mjs')
 const { installThinkingLabel } = require('./thinking-label.mjs')
 const { installNotifications } = require('./notify.mjs')
+const { SessionBill } = require('./billing-insights.mjs')
 const { SidebarBillingCard, TurnCostBadge } = require('./billing-card.mjs')
 
     // ------------------------------------------------------------------
@@ -20,6 +21,7 @@ const { SidebarBillingCard, TurnCostBadge } = require('./billing-card.mjs')
       // Hide plugin wake notices painted as user bubbles (marker from buildWakeVisibleNotice).
       // 桌面独立窗口形态只养宠物:宿主页面专用的气泡/标签/toast 安装跳过,避免与页内形态重复。
       if (typeof document !== 'undefined' && document.body && !window.__smPetWindow) {
+        if(typeof ctx.effect==='function'&&document.addEventListener)ctx.effect(()=>require('./pet-life.mjs').installLifeBridge())
         const disposeWakeHide = installWakeBubbleHider()
         if (typeof disposeWakeHide === 'function' && typeof ctx.effect === 'function') {
           ctx.effect(() => disposeWakeHide)
@@ -93,6 +95,10 @@ const { SidebarBillingCard, TurnCostBadge } = require('./billing-card.mjs')
           name: 'conversation.chat.turnTail', id: 'soulmate-turn-cost', order: 40,
           select: sessionId => sessionId, inject: sessionId => ({ sessionId }),
         }, TurnCostBadge)))
+        disposers.push(slots.inject('conversation.composer.dock', () => slots.register({
+          name:'conversation.composer.dock', id:'soulmate-session-bill', order:45, label:'本会话费用',
+          select: sessionId => sessionId, inject: sessionId => ({sessionId}),
+        }, SessionBill)))
 
         mountPanellist()
 

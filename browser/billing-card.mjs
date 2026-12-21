@@ -4,6 +4,7 @@ const { api } = require('./util.mjs')
 
 // The plugin keeps spending in the background (proactive turns, IM replies), so the card
 // refreshes on a short poll; the endpoint is the cheap one (ledger only, no session scan).
+const { alerts } = require('./billing-insights.mjs')
 const { Wallet, TurnCostBadge, money } = require('./cost-detail.mjs')
 const POLL_MS = 6_000
 
@@ -116,11 +117,13 @@ function BillingCard({ sidebar = false } = {}) {
     h('span', { key: 'c', className: 'sm-cost-chev' + (open ? ' open' : '') }, '›'),
   ])
 
+  const notices = sidebar ? alerts(snap.spending,snap.balance).concat(snap.extras?.alerts || []) : []
+  const warning = notices.length ? h('div',{key:'alert',role:'status',className:'sm-bill-alert'},notices.join(' · ')) : null
   const wallet = sidebar && snap.tariff ? h(Wallet, { key: 'wallet', balance: snap.balance, tariff: snap.tariff }) : null
-  if (!open) return h('div', { className: 'sm-cost' + (sidebar ? ' sm-cost-sidebar' : '') }, wallet, head)
+  if (!open) return h('div', { className: 'sm-cost' + (sidebar ? ' sm-cost-sidebar' : '') }, wallet, head, warning)
 
   return h('div', { className: 'sm-cost' + (sidebar ? ' sm-cost-sidebar' : '') }, [
-    wallet, head,
+    wallet, head, warning,
     h('div', { key: 'body', className: 'sm-cost-body' }, [
       h('div', { key: 'sum', className: 'sm-cost-sum' }, [
         h('span', { key: 'd' }, '今天'),
@@ -132,6 +135,7 @@ function BillingCard({ sidebar = false } = {}) {
         h('b', { key: 'av', className: 'sm-cost-today' }, allLabel),
         h('span', { key: 'an' }, (Number(all.calls) || 0) + ' 次'),
       ]),
+      snap.split && h('div',{key:'split',className:'sm-cost-note'},'API ≈ '+money(snap.split.api)+' · 套餐等值 '+money(snap.split.plan)+' · 缓存节省 '+money(snap.split.saved)),
       providerRows(today).length
         ? providerRows(today)
         : h('p', { key: 'none', className: 'sm-cost-note' }, '今天还没有可计费的调用。'),

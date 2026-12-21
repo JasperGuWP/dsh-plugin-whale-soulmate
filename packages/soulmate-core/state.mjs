@@ -79,6 +79,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     billing: {
       enabled: true,
       showCard: true,
+      monthlyBudget: 0, lowBalance: 0, turnLimit: 0, burstLimit: 0,
       autoSync: true,
       displayCurrency: 'CNY',
       prices: [],
@@ -177,6 +178,7 @@ export const DEFAULT_CONFIG = Object.freeze({
     // picking a skin by hand in the panel sets skinAuto=false so the choice sticks.
     skin: 'winterboy-chibi',
     skinAuto: true,
+    seasonal:false, avoidFullscreen:false, lowPower:false, reactToModel:true,
     // Flick-throw feel (dsh-pet 同款默认): gravity px/s² (0 = floaty, legal),
     // wall/floor restitution 0~1, ground friction /s, overall throw gain (>0).
     physics: { gravity: 1400, restitution: 0.78, groundFriction: 2.5, throwPower: 1 },

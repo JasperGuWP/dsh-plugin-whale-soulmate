@@ -5,6 +5,8 @@
 //
 // Cost is re-priced at read time (overrides included), so a user who edits a price in
 // settings sees the corrected number immediately instead of only on the next call.
+import { indexSessions, summaryExtras, balanceCheck } from './billing-extra.mjs';
+import { insights, spending } from './billing-insights.mjs';
 import { stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { aggregateBilling, buildCatalog, formatTotals, repriceRow } from '../billing.mjs';
@@ -19,7 +21,8 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
   // Share one immutable priced ledger per plugin instance. An idle poll costs a stat,
   // not a JSONL parse and several full aggregations. Bound the range cache to one filter.
   let cache;
-  const price = (rows, filters) => aggregateBilling(rows, { prepriced: true, ...filters });
+  const reconcile = balanceCheck();
+  const price = (rows, filters) => aggregateBilling(rows, { prepriced: true, countCurrency:'CNY', ...filters });
 
   async function loadLedger(cfg) {
     const info = await stat(home.usagePath, { bigint: true }).catch(err => {
@@ -41,10 +44,11 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
       };
       if (cfg.billing.enabled) {
         for (let i = 0; i < rows.length; i++) {
-          rows[i] = repriceRow(rows[i], { catalog, vendorOf: lookup });
+          const row = repriceRow(rows[i], { catalog, vendorOf: lookup });
+          rows[i] = row;
         }
       }
-      return { rows, revision, allBill: cfg.billing.enabled ? price(rows) : null };
+      return { rows, revision, sessions:indexSessions(rows), allBill: cfg.billing.enabled ? price(rows) : null };
     })();
     cache = { key, promise };
     try { return await promise; }
@@ -61,7 +65,7 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
     const { rows: all, allBill } = ledger;
     const nowMs = Number.isFinite(Number(options.nowMs)) ? Number(options.nowMs) : Date.now();
     const todayKey = localDateKey(nowMs, cfgUsage.tzOffsetMinutes);
-    if (ledger.card?.today.dateKey === todayKey) return ledger.card;
+    if (ledger.card?.today.dateKey === todayKey) return {...ledger.card,extras:summaryExtras(all,cfgUsage.billing,nowMs)};
     const startKey = localDateKey(nowMs - 6 * 86_400_000, cfgUsage.tzOffsetMinutes);
     const week = all.filter(row => row.dateKey >= startKey && row.dateKey <= todayKey);
     const todayBill = price(week.filter(row => row.dateKey === todayKey));
@@ -79,6 +83,9 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
       ok: true,
       enabled: true,
       priceRevision: ledger.revision,
+      spending: spending(all, todayKey, startKey, cfgUsage.billing),
+      extras: summaryExtras(all,cfgUsage.billing,nowMs),
+      split: insights(week.filter(r => r.dateKey === todayKey), '', '', false),
       customPrices: cfgUsage.billing.prices?.length || 0,
       showCard: cfgUsage.billing.showCard,
       displayCurrency: cfgUsage.billing.displayCurrency,
@@ -144,6 +151,9 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
     const value = {
       ok: true, enabled: true, from, to, provider, model, asOf: bill.asOf,
       label: formatTotals(bill.totals), totals: bill.totals,
+      insights: insights(rows, provider, model),
+      ranking: [...indexSessions(rows.filter(r=>(!provider || (r.vendor || r.provider || 'unknown')===provider || r.provider===provider) && (!model || (r.model || 'unknown')===model))).values()]
+        .filter(s=>s.calls).sort((a,b)=>b.api-a.api || b.plan-a.plan),
       calls: bill.calls, pricedCalls: bill.pricedCalls, unpricedCalls: bill.unpricedCalls,
       unpricedTokens: bill.unpricedTokens, totalTokens: bill.totalTokens,
       byDay: bill.byDay, byModel: bill.byModel, byProvider: bill.byProvider.slice(0, 8),
@@ -155,5 +165,16 @@ export function createBillingSnapshot({ home, loadUsageConfig, vendorOf }) {
     return value;
   }
 
-  return { getBillingSnapshot, getRangeBill, loadLedger };
+  async function sessionBill(id) {
+    const cfg = await loadUsageConfig();
+    if (!cfg.billing.enabled || !id) return { ok: true, enabled: false };
+    const { sessions } = await loadLedger(cfg);
+    return { ok: true, ...sessions.get(id) };
+  }
+  async function compareBalance(balance,epoch) {
+    if (!Number.isFinite(balance)) return null;
+    const {rows} = await loadLedger(await loadUsageConfig());
+    return reconcile(rows,balance,epoch);
+  }
+  return { getBillingSnapshot, getRangeBill, loadLedger, sessionBill, compareBalance };
 }

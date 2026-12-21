@@ -185,6 +185,8 @@ function draftFromSummary(snap) {
       skin: (config.pet && typeof config.pet.skin === 'string' && config.pet.skin.trim())
         ? config.pet.skin.trim()
         : ((config.persona && config.persona.gender === 'male') ? 'winterboy-chibi' : 'hanfu'),
+      seasonal:!!config.pet?.seasonal, avoidFullscreen:!!config.pet?.avoidFullscreen,
+      lowPower:!!config.pet?.lowPower,reactToModel:config.pet?.reactToModel!==false,
       skinAuto: !(config.pet && config.pet.skinAuto === false),
       // Window form + physics + idle walk: keep every pet key in the draft, otherwise the
       // switch appears to flip back after any reload/autosave round-trip.

@@ -42,10 +42,10 @@ export function neuronRoutes({ home, neuronWindow }) {
     {
       method: 'POST',
       paths: ['/dsh-soulmate/api/neuron-window/open'],
-      handler: async () => {
+      handler: async ({body}={}) => {
         if (!neuronWindow) return jsonOut(200, { ok: false, error: 'neuron window unavailable' });
         try {
-          return jsonOut(200, await neuronWindow.open());
+          return jsonOut(200, await neuronWindow.open(body?.until));
         } catch (err) {
           return jsonOut(200, { ok: false, error: errMsg(err) });
         }

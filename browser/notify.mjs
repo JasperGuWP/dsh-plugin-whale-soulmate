@@ -66,6 +66,7 @@ function clipText(s, len) {
 function toastFor(ev, name) {
   const n = String(name || 'soulmate').trim() || 'soulmate'
   switch (ev.type) {
+    case 'task-alert':return {title:n,body:String(ev.text),sessionId:ev.sessionId||'',tag:'sm-task-'+ev.sessionId}
     case 'proactive': {
       if (!isCompanionLine(ev.text)) return null
       const full = stripPlanning(ev.text) || String(ev.text || '').trim()
@@ -468,7 +469,7 @@ function installNotifications() {
     if (data && data.ok !== false) {
       const seq = Number(data.eventSeq) || 0
       const list = Array.isArray(data.events) ? data.events : []
-      if (cursor > 0 && enabled) {
+      if (enabled) {
         for (const ev of list) {
           const toast = toastFor(ev, name)
           if (toast) {

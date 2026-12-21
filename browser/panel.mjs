@@ -7,6 +7,8 @@ const { drawAvatar } = require('./avatar.mjs')
 const { deleteSprite } = require('./sprite.mjs')
 const { statusCard, schedulingCard, personaCard } = require('./panel-cards.mjs')
 const { usageCard } = require('./panel-usage.mjs')
+const { LifeCenter }=require('./life-center.mjs')
+const { CompanionCenter } = require('./companion-center.mjs')
 const { diaryCard } = require('./panel-diary.mjs')
 const { trustCard } = require('./panel-trust.mjs')
 const {
@@ -540,7 +542,7 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
           try { await deleteSprite(draft.gender) } catch (_) { /* ignore */ }
           const url = String(look.preview || '') + (String(look.preview || '').includes('?') ? '&' : '?') + 'v=' + Date.now()
           patchAppearance({ customSpriteUrl: url, spriteIsUpload: false })
-          patchPet({ skin: look.id, skinAuto: false })
+          patchPet({ skin: look.id, skinAuto: false, seasonal:false })
           setSpriteNote('已切换：' + (look.label || look.id) + '（桌宠皮肤已同步）')
         } catch (err) {
           setSpriteNote((force ? '重新下载失败，原皮肤未更改。' : '切换失败：') + (err && err.message ? err.message : String(err)))
@@ -593,6 +595,8 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
         { id: 'rhythm', label: '作息与主动' },
         { id: 'usage', label: '用量统计' },
         { id: 'diary', label: '日记' },
+        { id:'life',label:'陪伴中心' },
+        { id:'companion',label:'记忆与备份' },
       ]
       const tabBar = h('div', { key: 'tabs', className: 'sm-tabs', role: 'tablist' }, tabs.map((item) => h('button', {
         key: item.id,
@@ -636,6 +640,8 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
           trustAct,
         })],
         personality: [personaCardEl, traits, gateCard],
+        life: [h(LifeCenter,{key:'life',skin:snap?.autoSkin||petDraft.skin})],
+        companion: [h(CompanionCenter,{key:'companion'})],
         neurons: [neuronCard],
         identity: [identity, lookPetCardEl, h(SoulShareCard, { key: 'soul-share', onImported: load })],
         rhythm: [rhythmCard],

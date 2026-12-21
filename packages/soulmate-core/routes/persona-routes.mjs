@@ -1,5 +1,6 @@
 // Panel / onboarding routes: state, config patch, onboard, interact, persona evolve, quiz.
 
+import { petContext } from '../runtime/pet-context.mjs';
 import { loadConfig, saveConfigAuto } from '../state.mjs';
 import { PRESETS, normalizeGender } from '../persona.mjs';
 import { upsertIdentityAnchors } from '../memory-enrichment.mjs';
@@ -8,14 +9,17 @@ import { GENDER_PET_SKIN } from '../assets.mjs';
 import { jsonOut, statusOf } from '../http-plumbing.mjs';
 import { errMsg } from '../small-utils.mjs';
 
-export function personaRoutes({ home, service, memory, getSummary, evolveOrReset, startPersonaQuiz, runBootGreetingWithRetry, refreshPresence, warn, petWindowStatus, petSkinRevisions }) {
+export function personaRoutes({ cfg, usage, home, service, memory, getSummary, evolveOrReset, startPersonaQuiz, runBootGreetingWithRetry, refreshPresence, warn, petWindowStatus, petSkinRevisions }) {
   // enrichSafe lives on the memory runtime, not on the public ctx.soulmate surface.
   const { interact, evolvePersona } = service;
   const { enrichSafe } = memory;
+  const outfit=petContext(home,cfg,usage);
   const stateOut = async () => {
     const summary = await getSummary();
     const petWindow = typeof petWindowStatus === 'function' ? petWindowStatus() : null;
-    const revision = petSkinRevisions?.get(summary.config?.pet?.skin);
+    const autoSkin=await outfit(summary.config);
+    if(autoSkin)summary.autoSkin=autoSkin;
+    const revision = petSkinRevisions?.get(autoSkin||summary.config?.pet?.skin);
     return { ...summary, ...(petWindow && { petWindow }), ...(revision && { petSkinRevision: revision }) };
   };
   return [

@@ -459,7 +459,7 @@ export async function applyInteraction(home, action, nowMs = Date.now(), payload
   // the user being present: the Bilibili watcher calls `interact('chat')` after a video,
   // which used to stamp `lastInteractionAt` — so "多久没聊" and sulk timing read the
   // companion's own viewing time as if he had just spoken.
-  const KNOWN = ['feed', 'pat', 'tap', 'nuzzle', 'chat', 'work_assist', 'sleep'];
+  const KNOWN = ['game','feed', 'pat', 'tap', 'nuzzle', 'chat', 'work_assist', 'sleep'];
   if (!KNOWN.includes(action)) {
     throw new Error(`[soulmate] unknown interaction "${action}" (expected one of ${KNOWN.join(', ')})`);
   }
@@ -472,6 +472,11 @@ export async function applyInteraction(home, action, nowMs = Date.now(), payload
       state.energy = Math.min(100, state.energy + 25);
       state.affinity += 10;
       state.activity = 'eating_rice';
+      break;
+    case 'game':
+      state.mood='happy';
+      state.affinity+=2;
+      state.activity='happy_spin';
       break;
     case 'tap':
       state.mood = 'happy';

@@ -41,11 +41,11 @@ test('official rules reject incomplete tables, invalid dates and unexpected sche
 test('official sync coalesces, respects expiry, persists last good rules during outages', async t => {
   const home = { rootDir: await mkdtemp(join(tmpdir(), 'soulmate-sync-')) };
   t.after(() => rm(home.rootDir, { recursive:true, force:true }));
-  let calls = 0, offline = false, time = date('10:00');
+  let page = html, calls = 0, offline = false, time = date('10:00');
   const cfg = { priceSyncHours:6, priceFetch: async url => {
     calls++;
     if (offline) throw new Error('offline');
-    return new Response(url.includes('deepseek') ? html : calendar(url.includes('202511') ? 2026 : 2027));
+    return new Response(url.includes('deepseek') ? page : calendar(url.includes('202511') ? 2026 : 2027));
   }};
   const create = () => createOfficialSync({ home, cfg, now: () => time });
   const a = create();
@@ -54,6 +54,7 @@ test('official sync coalesces, respects expiry, persists last good rules during 
   assert.deepEqual(a.status().issues, []);
   await a.sync();
   assert.equal(calls, 3);
+  page = html.replace('3元','6元');
   time += 6*3600000;
   await a.sync();
   assert.equal(calls, 4);
@@ -62,7 +63,10 @@ test('official sync coalesces, respects expiry, persists last good rules during 
   await b.sync(true);
   assert.equal(b.status().issues.length, 3);
   assert.deepEqual(b.read(), a.read());
-  assert.equal(b.read().rates.flash.input, 3);
+  assert.equal(b.read().rates.flash.input, 6);
+  const quote = atMs => resolvePrice({vendor:'deepseek',model:'deepseek-flash'}, { official:b.read(), atMs });
+  assert.equal(quote(time-1).input, 3);
+  assert.equal(quote(time).input, 6);
   a.dispose();
   b.dispose();
 });

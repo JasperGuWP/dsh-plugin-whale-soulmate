@@ -1,6 +1,8 @@
 // Route assembly: domain route tables gathered in mount order.
 // 3D 家园（/soulmate-home）暂停开发：路由不挂载，代码保留在 soulmate-home/ 待重启。
 
+import { lifeRoutes } from './life-routes.mjs'
+import { companionRoutes } from './companion-routes.mjs';
 import { personaRoutes } from './persona-routes.mjs';
 import { soulShareRoutes } from './soul-share-routes.mjs';
 import { memoryRoutes } from './memory-routes.mjs';
@@ -24,6 +26,8 @@ export function buildRoutes(deps) {
     ...personaRoutes({ ...deps, petSkinRevisions }),
     ...soulShareRoutes(deps),
     ...memoryRoutes(deps),
+    ...companionRoutes(deps),
+    ...lifeRoutes(deps),
     ...usageRoutes(deps),
     ...proactiveRoutes(deps),
     ...assetRoutes({ ...deps, petSkinRevisions }),

@@ -1,14 +1,5 @@
-// Layout of the memory galaxy — a real sky, not a drawing.
-//
-// Topics (`wiki_star`, gold) are spread evenly across a wide shell so no two of them
-// collide, and every fact orbits the topic it actually belongs to: the blue dots form a
-// small cloud *around* their gold sun rather than all piling into one clump. Episodes get
-// their own outer band. Nothing here traces a silhouette and nothing invents filler
-// points — the shape on screen is whatever the memories are.
-//
-// Everything is deterministic from node ids and counts, so the sky never reshuffles
-// between renders or after a reload.
-
+// Real themes anchor the nucleus. Memory groups follow two interleaved arms.
+// The arms are spatial guides, never stored as memory links.
 /** Topic shell radius grows with the number of topics, but saturates. */
 const TOPIC_SHELL_MIN = 9
 const TOPIC_SHELL_GAIN = 2.0
@@ -17,10 +8,8 @@ const TOPIC_SHELL_MAX = 24
 const CLOUD_MIN = 1.6
 const CLOUD_GAIN = 0.9
 const CLOUD_MAX = 6.2
-const EPISODE_SHELL = 11
 const PRIVATE_DISTANCE = 34
 
-const hash01 = (i) => (((i * 2654435761) >>> 0) % 1000) / 1000
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 
@@ -32,6 +21,11 @@ function topicShell(n) {
 /** Radius of the fact cloud for `k` facts hanging off one topic. */
 function cloudShell(k) {
   return clamp(CLOUD_MIN + CLOUD_GAIN * Math.sqrt(Math.max(1, k)), CLOUD_MIN, CLOUD_MAX)
+}
+
+function armPoint(r,side){
+  const angle=.32*r-1.4+side*Math.PI
+  return {x:r*Math.cos(angle),y:0,z:r*Math.sin(angle)}
 }
 
 const layouts = new WeakMap()
@@ -53,6 +47,19 @@ function layoutMemoryGalaxy(graph) {
   const links = (graph && graph.synapses) || []
   const world = new Map()
 
+  // A dated spiral for the important-memory view. Its golden trail is chronological.
+  if(graph.chronological && nodes.length>1){
+    const timeline=nodes.slice().sort((a,b)=>(Date.parse(a.createdAt)||Infinity)-(Date.parse(b.createdAt)||Infinity))
+    timeline.forEach((n,i)=>{
+      const u=i/(timeline.length-1)
+      const angle=0.6+u*Math.PI*Math.max(1.6,Math.sqrt(timeline.length)*.8)
+      const r=4+10*u+Math.sin(i*2.1)*1.6
+      world.set(n.id,{x:Math.cos(angle)*r,y:Math.cos(i*2.3)*2,z:Math.sin(angle)*r})
+    })
+    const result={world,extent:16,coreExtent:16,halfDepth:8}
+    layouts.set(graph,result)
+    return result
+  }
   const topics = nodes.filter((n) => n && n.kind === 'wiki_star')
   const facts = nodes.filter((n) => n && n.kind === 'fact_neuron')
   const episodes = nodes.filter((n) => n && n.kind === 'episode_crystal')
@@ -94,28 +101,10 @@ function layoutMemoryGalaxy(graph) {
     x ^= x >>> 16
     return (x >>> 0) / 4294967296
   }
-  const TAU = Math.PI * 2
-  /** Hash-based point on a flattened ring; stable per id, no dependence on array order. */
-  const ringPos = (id, radius, salt, flat = 0.5) => {
-    const a = h01(id, salt) * TAU
-    const u = h01(id, salt + 1) * 2 - 1
-    const ring = Math.sqrt(Math.max(0, 1 - u * u))
-    const r = radius * (0.92 + 0.16 * h01(id, salt + 2))
-    return { x: Math.cos(a) * ring * r, y: u * r * flat, z: Math.sin(a) * ring * r }
-  }
-
-  // --- gold suns: two spiral arms, so the sky has a readable shape ---
-  themeTopics.forEach((node, i) => {
-    const n = themeTopics.length
-    const t = n > 1 ? i / (n - 1) : 0.5
-    const a = t * Math.PI * 2.2 + 0.4
-    // A lone theme sits at the heart of the sky; arms only make sense with several.
-    const r = n <= 1 ? 0 : (5 + 6.5 * t) * (0.94 + 0.12 * h01(node.id, 1))
-    world.set(node.id, {
-      x: Math.cos(a) * r,
-      y: (h01(node.id, 2) - 0.5) * 2.8,
-      z: Math.sin(a) * r,
-    })
+  themeTopics.forEach((node,i)=>{
+    const r=themeTopics.length===1?0:Math.min(4.8,1.55*Math.sqrt(i+1))
+    const angle=2.399963*i+.7
+    world.set(node.id,{x:r*Math.cos(angle),y:0,z:r*Math.sin(angle)})
   })
 
   // --- facts orbit ONLY real themes; dream pages never own children ---
@@ -138,147 +127,74 @@ function layoutMemoryGalaxy(graph) {
     driftBuckets.get(key).push(f)
   }
 
-  const perTheme = new Map()
-  for (const p of parentOfFact.values()) perTheme.set(p, (perTheme.get(p) || 0) + 1)
-  let maxCloudR = CLOUD_MIN
-  for (const k of perTheme.values()) maxCloudR = Math.max(maxCloudR, cloudShell(k))
-  let themeExtent = 5
-  for (const p of world.values()) themeExtent = Math.max(themeExtent, Math.hypot(p.x, p.z))
-
-  // --- blue dust around its sun: hash-based spherical cloud, stable per id ---
-  for (const f of facts) {
-    const parent = parentOfFact.get(f.id)
-    if (!parent) continue
-    const parentPos = world.get(parent)
-    if (!parentPos) continue
-    const r = cloudShell(perTheme.get(parent) || 1)
-    const u = h01(f.id, 3) * 2 - 1
-    const ring = Math.sqrt(Math.max(0, 1 - u * u))
-    const ang = h01(f.id, 4) * TAU + (themeIds.get(parent) || 0) * 0.7
-    const dist = r * (0.55 + 0.45 * h01(f.id, 5))
-    world.set(f.id, {
-      x: parentPos.x + Math.cos(ang) * ring * dist,
-      y: parentPos.y + u * dist * 0.9,
-      z: parentPos.z + Math.sin(ang) * ring * dist,
+  const around=new Map()
+  function cluster(group,centre,radius){
+    group.sort(byId).forEach((node,i)=>{
+      const a=i*2.399963+1
+      const r=radius*Math.sqrt((i+.4)/group.length)
+      world.set(node.id,{x:centre.x+r*Math.cos(a),y:centre.y+h01(node.id,5)-.5,z:centre.z+r*Math.sin(a)})
     })
   }
-
-  // --- drift constellations: unlinked facts grouped by their own topic ---
-  const driftR = themeExtent + maxCloudR + 3.2
-  const grouped = [...driftBuckets.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1))
-  const solidBuckets = grouped.filter(([, g]) => g.length >= 2)
-  const singletons = grouped.filter(([, g]) => g.length === 1).map(([, g]) => g[0])
-  solidBuckets.forEach(([label, group], bi) => {
-    const a0 = bi * 2.399963 + 0.7
-    const jitter = (h01(label, 6) - 0.5) * 1.2
-    const centre = {
-      x: Math.cos(a0) * (driftR + jitter),
-      y: (h01(label, 7) - 0.5) * 5,
-      z: Math.sin(a0) * (driftR + jitter),
-    }
-    const rr = 1.4 + Math.min(2.4, 0.55 * Math.sqrt(group.length))
-    group.forEach((f) => {
-      const u = h01(f.id, 8) * 2 - 1
-      const ring = Math.sqrt(Math.max(0, 1 - u * u))
-      const ang = h01(f.id, 9) * TAU
-      const dist = rr * (0.4 + 0.6 * h01(f.id, 10))
-      world.set(f.id, {
-        x: centre.x + Math.cos(ang) * ring * dist,
-        y: centre.y + u * dist,
-        z: centre.z + Math.sin(ang) * ring * dist,
-      })
+  function byId(a,b){return a.id<b.id?-1:a.id>b.id?1:0}
+  for(const f of facts){
+    const parent=parentOfFact.get(f.id)
+    if(!parent)continue
+    if(!around.has(parent))around.set(parent,[])
+    around.get(parent).push(f)
+  }
+  for(const [id,group] of around)cluster(group,world.get(id),cloudShell(group.length))
+  const milestones=cloud.filter(n=>n.kind==='milestone_spark').sort(byId)
+  milestones.forEach((n,i)=>{
+    const a=2.399963*i-.85
+    const r=themeTopics.length?3.3:1.5
+    world.set(n.id,{x:r*Math.cos(a),y:.7,z:r*Math.sin(a)})
+  })
+  // Keep neighbouring dates together on the outer arms. Sort each kind explicitly
+  // so the same data in a different response order produces the same sky.
+  const singles=list=>list.slice().sort(byId).map(n=>[n])
+  const groups=[...driftBuckets].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,g])=>g)
+  const outer=[...singles(mementos),...singles(episodes),...singles(sessionStars),
+    ...singles(transcripts),...singles(cloud.filter(n=>n.kind!=='milestone_spark'))]
+  const dreams=singles(dreamTopics)
+  const radius=20
+  const lanes=[[],[]]
+  groups.concat(outer).forEach((g,i)=>lanes[i%2].push(g))
+  lanes.forEach((lane,side)=>{
+    // Insert the bright dream pages at regular intervals on both arms.
+    const highlights=dreams.filter((_,i)=>i%2===side)
+    const start=Math.ceil(lane.length*.18)
+    const space=lane.length-start+highlights.length
+    highlights.forEach((g,i)=>lane.splice(start+Math.floor((i+.5)*space/highlights.length),0,g))
+    let cursor=0
+    const weight=g=>Math.sqrt(g.length)
+    const sum=lane.reduce((s,g)=>s+weight(g),0)
+    lane.forEach(group=>{
+      const t=(cursor+weight(group)*.5)/sum
+      cursor+=weight(group)
+      const r=4.7+(radius-4.7)*Math.pow(t,.78)
+      const centre=armPoint(r,side)
+      const id=group.sort(byId)[0].id
+      if(group.length===1){
+        const spread=lane.length<5 ? .18 : 1.45
+        centre.x+=(h01(id,6)-.5)*spread
+        centre.z+=(h01(id,7)-.5)*spread
+        centre.y=(h01(id,8)-.5)*1.5
+        world.set(id,centre)
+      }else cluster(group,centre,Math.min(3,.79*Math.sqrt(group.length)))
     })
   })
-  // Lone strays share one loose "wandering dust" band instead of fanning out into
-  // dozens of unrelated one-star constellations — that read as noise, not structure.
-  if (singletons.length) {
-    const rr = 2.2 + Math.min(3.2, 0.4 * Math.sqrt(singletons.length))
-    singletons.forEach((f) => {
-      const u = h01(f.id, 16) * 2 - 1
-      const ring = Math.sqrt(Math.max(0, 1 - u * u))
-      const ang = h01(f.id, 17) * TAU
-      const r = driftR + 1.6 + rr * h01(f.id, 18)
-      world.set(f.id, {
-        x: Math.cos(ang) * ring * r,
-        y: u * r * 0.5,
-        z: Math.sin(ang) * ring * r,
-      })
-    })
-  }
-
-  // --- outer bands derived from the ACTUAL theme extent, not the old shell formula ---
-  // Ordered rings: diary chains follow date order, so consecutive entries must sit next
-  // to each other on the ring — hash scatter turned every chain link into a long arc.
-  const epShell = themeExtent + maxCloudR + 5.5
-  const placeOrdered = (list, radius, flat, phase, salt) => {
-    const sorted = list.slice().sort((a, b) => (String(a.id) < String(b.id) ? -1 : 1))
-    sorted.forEach((node, i) => {
-      const a = (i / Math.max(1, sorted.length)) * TAU + phase
-      const r = radius * (0.96 + 0.08 * h01(node.id, salt))
-      world.set(node.id, {
-        x: Math.cos(a) * r,
-        y: (h01(node.id, salt + 1) - 0.5) * r * flat * 0.9,
-        z: Math.sin(a) * r,
-      })
-    })
-  }
-  placeOrdered(dreamTopics, epShell + 1.2, 0.85, 0.3, 11)
-  placeOrdered(episodes, epShell, 0.85, 1.1, 12)
-  placeOrdered(sessionStars, epShell + 2.2, 0.85, 2.0, 13)
-  placeOrdered(transcripts, epShell + 3.8, 0.85, 2.6, 16)
-  // Mementos are souvenirs, not cloud copies: an inner relic belt, never the far rim.
-  mementos.forEach((node) => {
-    const p = ringPos(node.id, epShell - 2.4, 14, 0.5)
-    world.set(node.id, p)
+  if(nodes.length===1&&!shielded.length)world.set(nodes[0].id,{x:0,y:0,z:0})
+  let extent=6
+  for(const p of world.values())extent=Math.max(extent,Math.hypot(p.x,p.y,p.z))
+  const visibleExtent=extent
+  shielded.slice().sort(byId).forEach((node,i)=>{
+    const a=i*2.399963
+    world.set(node.id,{x:-PRIVATE_DISTANCE-i%3,y:Math.sin(a)*5,z:Math.cos(a)*5})
+    extent=Math.max(extent,PRIVATE_DISTANCE+3)
   })
-  // Remote cloud replicas live on a thin far halo (warp beams stay long but faint).
-  cloud.forEach((node) => {
-    const p = ringPos(node.id, epShell + 10, 15, 0.6)
-    world.set(node.id, p)
-  })
-
-  // --- shielded memories: parked far out on their own arc, never inside the sky ---
-  shielded.forEach((node, i) => {
-    const a = i * 2.399963
-    world.set(node.id, {
-      x: -PRIVATE_DISTANCE - (i % 3) * 1.6,
-      y: Math.sin(a) * 7.5,
-      z: Math.cos(a) * 7.5,
-    })
-  })
-
-  // Center the sky on the origin: the spiral's centroid is not (0,0,0), which left the
-// galaxy hugging one side of the canvas at higher tilts. A uniform shift keeps every
-// relative distance and stays deterministic.
-  let cx = 0, cy = 0, cz = 0
-  for (const p of world.values()) { cx += p.x; cy += p.y; cz += p.z }
-  const count = Math.max(1, world.size)
-  cx /= count; cy /= count; cz /= count
-  for (const [id, p] of world) world.set(id, { x: p.x - cx, y: p.y - cy, z: p.z - cz })
-
-  // Depth normalisation for the renderer: half the sky's extent, so `near` actually
-  // spans 0..1 instead of hugging the middle of the ramp.
-  let extent = 1
-  for (const p of world.values()) {
-    const d = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)
-    if (d > extent) extent = d
-  }
-
-  // Framing radius = theme suns × pad for their dust clouds. Drift bands / diary /
-  // private corners must not enter — they inflate the fit and squash the living arms
-  // into a central blot with empty margins (the card-view failure mode).
-  let themeR = 1
-  for (const n of themeTopics) {
-    const p = world.get(n.id)
-    if (!p) continue
-    const d = Math.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)
-    if (d > themeR) themeR = d
-  }
-  const coreExtent = Math.max(themeR * 1.55, themeR + maxCloudR * 0.85, 6)
-
-  const out = { world, halfDepth: extent / 3, extent, coreExtent }
+  const out = { world, halfDepth: visibleExtent / 3, extent, coreExtent:visibleExtent, spiral:groups.length+outer.length+dreams.length>=6 }
   layouts.set(graph, out)
   return out
 }
 
-module.exports = { layoutMemoryGalaxy, topicShell, cloudShell }
+module.exports = { armPoint, layoutMemoryGalaxy, topicShell, cloudShell }

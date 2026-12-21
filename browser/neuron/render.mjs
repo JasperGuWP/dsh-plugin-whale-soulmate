@@ -1,7 +1,8 @@
 // drawNeurons — the memory sea in one pass:
-// deep sky → whale constellation strokes → synapse whispers → stars → vignette.
+// deep sky → spiral arms → synapse whispers → stars → vignette.
 const { nodeTint } = require('./palette.mjs')
 const { neuronSky, rebuildNeuronSky, drawSky, drawVignette } = require('./sky.mjs')
+const { drawArms }=require('./galaxy.mjs')
 const { layoutMemoryGalaxy } = require('./constellation.mjs')
 const { neuronViewOf, makeProjector, stepFly, fitOverviewZoom } = require('./camera.mjs')
 const { noteGraph, drawProcess } = require('./process.mjs')
@@ -23,23 +24,38 @@ function hashId(s) {
   return h
 }
 
-// Memory dust gets a small cool palette instead of one printed blue: different themes
-// should read as different tints at a glance. Bright stars stand out by *shape* too.
-const FACT_TINTS = [
-  [158, 196, 255], // azure
-  [120, 214, 232], // cyan
-  [176, 166, 255], // periwinkle
-  [126, 226, 196], // teal
-  [196, 170, 250], // lilac
-  [145, 210, 255], // ice
-]
-function starTint(node) {
-  if (node.kind === 'fact_neuron' || node.kind === 'milestone_spark') {
-    return FACT_TINTS[hashId(node.id) % FACT_TINTS.length]
+const {important,hidden}=require('./explore.mjs')
+
+// Four tiny satellites mark high-value memories, independently of actual graph edges.
+function crown(ctx,p,t) {
+  const a = t/15000 + hashId(p.node.id)%9
+  ctx.strokeStyle='rgba(255,215,148,.65)'
+  ctx.lineWidth=0.8
+  ctx.beginPath()
+  for(let i=0;i<=4;i++){
+    const angle=a+i*Math.PI/2
+    const r=(i%2 ? 8 : 13)*(p.dpr||1)
+    const x=p.x+Math.cos(angle)*r,y=p.y+Math.sin(angle)*r
+    if(i===0)ctx.moveTo(x,y)
+    else ctx.lineTo(x,y)
+    ctx.fillStyle='#ffdfa9'
+    ctx.fillRect(x-1,y-1,2,2)
   }
-  // Dream pages are diaries in the outer band — cool ice, not theme gold.
-  if (node.kind === 'wiki_star' && String(node.id).startsWith('wiki:dream-')) return [150, 205, 255]
-  return nodeTint(node.kind)
+  ctx.stroke()
+}
+
+function meteors(ctx,w,h,t){
+  for(let i=0;i<14;i++){
+    const k=(t-i*430)/1350
+    if(k<0||k>1)continue
+    const x=w*((i*0.618)%1+0.22-k*0.45), y=h*(0.07+(i%4)*0.09+k*0.49)
+    const g=ctx.createLinearGradient(x,y,x+125,y-68)
+    g.addColorStop(0,'rgba(255,238,200,'+Math.sin(k*Math.PI)+')')
+    g.addColorStop(1,'rgba(139,204,255,0)')
+    ctx.strokeStyle=g
+    ctx.lineWidth=1.7
+    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+125,y-68);ctx.stroke()
+  }
 }
 
 /** Four-point star silhouette — bright memories should not all be circles. */
@@ -57,7 +73,7 @@ function sparklePath(ctx, x, y, outer, inner) {
 }
 
 // Depth response. `near` is 0 for the deepest point of the body and 1 for the part
-// nearest the camera, measured against the whale's own half-depth — a property of the
+// nearest the camera, measured against the galaxy's own half-depth — a property of the
 // geometry, not of whichever memories happen to exist. Normalising against the current
 // node set instead gives two memories 0 and 1, so a nearly empty sky would swing between
 // extremes every time the camera turned.
@@ -94,7 +110,7 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
   // Fine temperature variation per star: identical tints across dozens of facts read
   // as printed dots; a ±18 shift on red/blue gives the field a photographic feel.
   const warm = ((hashId(node.id) % 100) / 100) * 2 - 1
-  const baseTint = starTint(node)
+  const baseTint = nodeTint(node.kind)
   const tint = [
     clampNum(baseTint[0] + warm * 18, 0, 255),
     clampNum(baseTint[1] + warm * 3, 0, 255),
@@ -107,12 +123,12 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
   // Depth already scales the dot; zoom scales it again (damped, 1 → 7.8 at max zoom) so
   // "get close" reads as the memories themselves growing, not just the gaps widening.
   const zoomGain = 1 + (zoom - 1) * 0.52
-  const u = (NEAR_SIZE + NEAR_SIZE_GAIN * near) * zoomGain
+  const u = (NEAR_SIZE + NEAR_SIZE_GAIN * near) * zoomGain * (p.dpr||1) * (p.chronological ? 1.65 : 1)
   const fog = NEAR_FOG + (1 - NEAR_FOG) * near
   // Idle twinkle used to sit in ±14% — below the "is this moving?" threshold on a still
   // screenshot and at a glance. Wider envelope keeps hierarchy readable while the field
   // visibly breathes; prefers-reduced-motion collapses to a steady core.
-  const tw = reducedMotion ? 0.85 : (0.52 + 0.48 * Math.sin(TT * 1.85 + p.x * 0.05 + p.y * 0.07))
+  const tw = reducedMotion ? 0.85 : (0.74 + 0.26 * Math.sin(TT * 1.85 + p.x * 0.05 + p.y * 0.07))
   const crowd = calm ? CROWD_CORE : 1
 
   // core = which layer, then salience *within* that layer. The previous formula
@@ -133,6 +149,8 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
     session_star: [1.55, 2.7],    // chat-session stars — slightly larger/warmer than diary
     transcript_star: [1.3, 2.2],  // verbatim transcripts — quiet cool stars
     fact_neuron: [0.7, 1.9],      // the blue dust
+    milestone_spark: [2.2, 3.7],
+    memento_relic: [1.55, 2.6],
     private_shielded: [0.9, 1.7],
   }
   let band = LAYER_BAND[node.kind] || LAYER_BAND.fact_neuron
@@ -152,19 +170,19 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
   // growing while merely drifting apart, which is what made zooming feel like scrolling.
   const cr = clampNum((band[0] + (band[1] - band[0]) * rank) * u, 0.75, 11 * zoomGain)
 
-  // halo = layer + freshness. Topic stars get a generous corona, facts almost none: a
-  // glow on every speck was what made the hierarchy read as one flat field of dots.
+  // Keep the brightest topic rings compact enough to separate adjacent stars.
   const haloGain = node.kind === 'wiki_star' ? 1
     : node.kind === 'session_star' ? 0.62
     : node.kind === 'episode_crystal' ? 0.55
     : 0.34
   const wantHalo = !calm || shielded === false && (node.kind === 'wiki_star' || focused)
-  const hr = clampNum(cr * (2.6 + 1.6 * energy), 1.4, 13 * zoomGain) * (shielded ? 0.7 : 1) * haloGain
+  // Cap the light outside the core in CSS pixels, even during a fly-to.
+  const pixel = p.dpr || 1
+  const hr = Math.min(cr + 4 * pixel, cr * (1.7 + 0.5 * energy)) * (shielded ? 0.7 : 1) * haloGain
   const ha = (0.10 + 0.20 * energy) * tw * (shielded ? 0.5 : 1) * (wantHalo ? 1 : 0) * fog * (calm ? CROWD_HALO : 1) * 0.8 * haloGain
-  // Ambient bloom under every star: a wide, very soft breath of the star's own colour.
-  // This is what makes the field read as light in a sky instead of stickers on black.
-  const bloomR = clampNum(cr * (5.5 + 3.2 * energy), 3, 26 * zoomGain)
-  const bloomA = (0.030 + 0.055 * energy) * tw * fog * (shielded ? 0.6 : 1) * (calm ? 0.72 : 1)
+  // The outer tint extends at most seven CSS pixels beyond the core.
+  const bloomR = Math.min(cr + 7 * pixel, cr * (2.4 + 0.8 * energy))
+  const bloomA = (0.045 + 0.062 * energy) * tw * fog * (shielded ? 0.6 : 1) * (calm ? 0.72 : 1)
   const bg = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, bloomR)
   bg.addColorStop(0, 'rgba(' + rgb + ',' + bloomA.toFixed(3) + ')')
   bg.addColorStop(0.55, 'rgba(' + rgb + ',' + (bloomA * 0.45).toFixed(3) + ')')
@@ -183,12 +201,12 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
 
   ctx.fillStyle = 'rgba(' + rgb + ',' + ((shielded ? 0.55 : 0.95) * fog * crowd).toFixed(3) + ')'
   const shaped = !shielded && (
-    node.kind === 'wiki_star' || node.kind === 'session_star' ||
+    node.kind === 'wiki_star' || node.kind === 'session_star' || important(node) ||
     (node.kind === 'episode_crystal' && cr > 2) ||
     (node.kind === 'transcript_star' && cr > 1.6) || focused
   )
   if (shaped) {
-    sparklePath(ctx, p.x, p.y, cr * 1.2, cr * 0.55)
+    sparklePath(ctx, p.x, p.y, cr * 1.12, cr * 0.32)
     ctx.fill()
   } else {
     ctx.beginPath()
@@ -220,10 +238,10 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
   // four-point cross turned clusters into trails of little dashes.
   const wantFlare = !shielded && (node.kind === 'wiki_star' || node.kind === 'session_star' || focused || cr >= 2.4)
   if (wantFlare) {
-    const len = cr * (2.0 + 0.7 * Math.min(5, node.importance || 1)) * tw
+    const len = Math.min(cr * 1.3 + 6 * pixel, cr * 2.7) * tw
     const flareA = (calm ? 0.30 : 0.45) * tw * fog * (calm ? CROWD_FLARE : 1)
     ctx.strokeStyle = 'rgba(' + rgb + ',' + flareA.toFixed(3) + ')'
-    ctx.lineWidth = 0.6 + 0.35 * u
+    ctx.lineWidth = Math.min(1.2 * pixel, 0.5 + 0.25 * u)
     ctx.beginPath()
     ctx.moveTo(p.x - len, p.y); ctx.lineTo(p.x + len, p.y)
     ctx.moveTo(p.x, p.y - len); ctx.lineTo(p.x, p.y + len)
@@ -247,7 +265,7 @@ function drawNode(ctx, p, t, focused, calm, zoom = 1, reducedMotion = false, ove
     ctx.beginPath()
     ctx.arc(p.x, p.y, cr + 4.5, 0, Math.PI * 2)
     ctx.stroke()
-    drawInfoCard(ctx, p, node)
+    if (!p.externalCard) drawInfoCard(ctx, p, node)
   }
 }
 
@@ -321,9 +339,10 @@ function drawNeurons(canvas, graph, t) {
   if (neuronSky.w !== w || neuronSky.h !== h) rebuildNeuronSky(w, h)
   const view = neuronViewOf(canvas)
   const dtMs = Math.min(120, Math.max(1, t - (view.lastT == null ? t - 16.7 : view.lastT)))
-  const reducedMotion = typeof matchMedia === 'function'
+  const reducedMotion = view.paused || typeof matchMedia === 'function'
     && matchMedia('(prefers-reduced-motion: reduce)').matches
 
+  if (reducedMotion) t = 0
   // coasting inertia after a drag
   if (view.vy || view.vp) {
     view.yaw += view.vy
@@ -336,7 +355,7 @@ function drawNeurons(canvas, graph, t) {
 
   // Idle drift: empty sky should still breathe. Skip while flying, while the user is
   // still coasting, or when the OS asks for reduced motion.
-  if (!reducedMotion && !view.flying && Math.abs(view.vy) < 0.0005 && Math.abs(view.vp) < 0.0005) {
+  if (!reducedMotion && !view.hoverId && !view.pinned && !view.flying && Math.abs(view.vy) < 0.0005 && Math.abs(view.vp) < 0.0005) {
     view.yaw += 0.000055 * dtMs
   }
 
@@ -345,12 +364,12 @@ function drawNeurons(canvas, graph, t) {
   // nudge or the star would trail one frame behind the movement.
   if (view.flying) {
     const target = view.lastProjected && view.lastProjected.find((p) => p.node.id === view.flying.id)
-    stepFly(view, target, w, h, dtMs)
+    if(target || !(graph?.nodes||[]).some(n=>n.id===view.flying.id))stepFly(view, target, w, h, dtMs)
   }
   view.lastT = t
 
   drawSky(ctx, w, h, t, view)
-  const projectTo = makeProjector(view, w, h)
+
   const TT = t / 1000
 
   const layout = layoutMemoryGalaxy(graph)
@@ -358,11 +377,14 @@ function drawNeurons(canvas, graph, t) {
   // Auto-frame the living sky into the canvas. Skip once the user has dragged/zoomed,
   // or while a fly-to / pin is active — those own the camera.
   if (!view.userFramed && !view.flying && !view.pinned) {
-    const want = fitOverviewZoom(layout.coreExtent || layout.extent, w, h)
+    const want = view.externalCard
+      ? Math.max(0.6,Math.min(2.8,(layout.spiral ? 24.5 : 25) / Math.max(6,layout.coreExtent||layout.extent)))
+      : fitOverviewZoom(layout.coreExtent || layout.extent, w, h)
     const dz = want - view.zoom
-    if (Math.abs(dz) > 0.035) view.zoom += dz * 0.14
+    if (Math.abs(dz) > 0.035 && !view.externalCard) view.zoom += dz * 0.14
     else view.zoom = want
   }
+  const projectTo = makeProjector(view, w, h)
   const overview = view.zoom < 2.55
 
   // The old flat slice(0, 240) silently deleted old memories from the sky — exactly the
@@ -370,9 +392,19 @@ function drawNeurons(canvas, graph, t) {
   // grow with zoom: pushing in earns more stars, overview stays readable.
   const allNodes = (graph && graph.nodes) || []
   const cap = Math.min(900, Math.round(240 + (view.zoom - 1) * 60))
-  const nodes = allNodes.length <= cap ? allNodes : allNodes.slice().sort((a, b) =>
-    ((b.importance || 1) + (b.energy || 0.5) * 2) - ((a.importance || 1) + (a.energy || 0.5) * 2)
-  ).slice(0, cap)
+  if(view.rankedSource!==allNodes) {
+    view.rankedSource=allNodes
+    const score=n=>(important(n)?10:0)+(n.importance||1)+(n.energy||0.5)*2
+    view.ranked=allNodes.length<=216 ? allNodes : allNodes.slice().sort((a,b)=>score(b)-score(a))
+  }
+  const nodes=view.ranked.slice(0,cap)
+  if(view.pinned && nodes.length<allNodes.length){
+    const pinned=allNodes.find(n=>n.id===view.pinned)
+    if(pinned&&!nodes.includes(pinned))nodes[nodes.length-1]=pinned
+  }
+  view.omitted=allNodes.length-nodes.length
+  const dpr=canvas.clientWidth ? Math.min(2,w/canvas.clientWidth) : 1
+  if(layout.spiral && view.zoom<4)drawArms(ctx,projectTo,dpr,view.lowPower)
   const projected = []
   const byId = new Map()
   const halfDepth = layout.halfDepth || 8
@@ -381,38 +413,13 @@ function drawNeurons(canvas, graph, t) {
     const pos = layout.world.get(node.id) || node.position
     if (!pos) continue
     const s = projectTo(pos)
-    const rec = { x: s.x, y: s.y, z: s.z, k: s.k, near: nearOf(s.z, halfDepth), node }
+    const rec = { dpr, chronological:view.constellation, externalCard:view.externalCard, x: s.x, y: s.y, z: s.z, k: s.k, near: nearOf(s.z, halfDepth), node }
     projected.push(rec)
     byId.set(node.id, rec)
   }
   view.lastProjected = projected
 
-  // Only the memories' own links are drawn below. The whale's outline skeleton and the
-  // placeholder guide dots are gone for good: they were never memory-to-memory links, so
-  // they read as lines that meant nothing.
   const links = (graph && graph.synapses) || []
-  // topic nebulae: one soft cloud per wiki star, sized by its cluster
-  const deg = new Map()
-  for (const link of links) {
-    if (byId.has(link.target) && byId.get(link.target).node.kind === 'wiki_star') deg.set(link.target, (deg.get(link.target) || 0) + 1)
-    if (byId.has(link.source) && byId.get(link.source).node.kind === 'wiki_star') deg.set(link.source, (deg.get(link.source) || 0) + 1)
-  }
-  for (const p of projected) {
-    if (p.node.kind !== 'wiki_star') continue
-    const d = deg.get(p.node.id) || 1
-    const u = NEAR_SIZE + NEAR_SIZE_GAIN * p.near
-    const hr = clampNum((12 + 2.6 * Math.sqrt(d)) * u * (overview ? 1.15 : 1), 12, 58)
-    const g2 = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, hr)
-    const coreA = overview ? 0.095 : 0.065
-    g2.addColorStop(0, 'rgba(255,213,148,' + coreA.toFixed(3) + ')')
-    g2.addColorStop(0.6, 'rgba(180,205,255,0.030)')
-    g2.addColorStop(1, 'rgba(180,205,255,0)')
-    ctx.fillStyle = g2
-    ctx.beginPath()
-    ctx.arc(p.x, p.y, hr, 0, Math.PI * 2)
-    ctx.fill()
-  }
-
   // synapse whispers: the only lines on screen, and every one of them joins two real
   // memories. Drawn between the actual projected nodes, so a line never appears unless
   // both of its endpoints exist.
@@ -425,7 +432,7 @@ function drawNeurons(canvas, graph, t) {
   for (const link of links) {
     const a = byId.get(link.source)
     const b = byId.get(link.target)
-    if (!a || !b) continue
+    if (view.hideLinks || !a || !b || hidden(a.node) || hidden(b.node)) continue
     const touched = focusId && (link.source === focusId || link.target === focusId)
     const s = clampNum(link.strength || 0.5, 0, 1)
     // Old alpha topped out near 0.08 — on the panel-sized dark canvas the whole network
@@ -440,8 +447,8 @@ function drawNeurons(canvas, graph, t) {
     }
     // Dreams no longer own facts: the old fact→dream links still exist in the graph but
     // their endpoints sit in different bands now, so drawing them only adds cables.
-    const dreamLink = link.kind === 'topic_cluster' && (isDream(link.source) || isDream(link.target))
-    const base0 = denseSky ? 0.05 + 0.06 * s : 0.12 + 0.15 * s
+    const dreamLink = link.kind==='dream_source'||link.kind === 'topic_cluster' && (isDream(link.source) || isDream(link.target))
+    const base0 = denseSky ? 0.05 + 0.06 * s : 0.17 + 0.18 * s
     const base = isBeam ? base0 * 0.16 : base0
     const ndLink = nearOf((a.z + b.z) / 2, halfDepth)
     const alpha = touched ? 0.42 + 0.10 * Math.sin(TT * 2.4) : base * (0.5 + 0.5 * ndLink)
@@ -497,6 +504,16 @@ function drawNeurons(canvas, graph, t) {
     }
   }
 
+  if(view.constellation && !view.hideLinks){
+    const trail=projected.filter(p=>important(p.node)&&Date.parse(p.node.createdAt))
+      .sort((a,b)=>Date.parse(a.node.createdAt)-Date.parse(b.node.createdAt))
+    ctx.strokeStyle='rgba(255,215,144,.47)'
+    ctx.lineWidth=1.2
+    ctx.beginPath()
+    trail.forEach((p,i)=>i ? ctx.lineTo(p.x,p.y) : ctx.moveTo(p.x,p.y))
+    ctx.stroke()
+  }
+
   // far → near. Every memory is drawn as a real star: the old split sent everything
   // below importance 4 into `drawGrain`, whose 0.08 alpha made the majority of the graph
   // literally invisible — measured at 5% lit pixels on a 400-memory sky. Salience still
@@ -505,17 +522,22 @@ function drawNeurons(canvas, graph, t) {
   for (const p of order) {
     const node = p.node
     const dense = projected.length > 300
-    drawNode(ctx, p, t, node.id === focusId, dense, view.zoom, reducedMotion, overview)
+    if (important(node) && (node.id===focusId||node.kind==='milestone_spark')) crown(ctx,p,t)
+    drawNode(ctx, p, t, !hidden(node) && node.id === focusId, dense, view.zoom, reducedMotion, overview)
   }
 
   // Process layer: births ignite, working stars breathe, intent ripples. Graph diff is
   // keyed on identity — a poll that returns the same sky adds nothing.
-  noteGraph(canvas, graph, Date.now())
-  drawProcess(ctx, canvas, projected, byId, Date.now(), w, h)
+  if(graph && view.lastSeenGraph!==(view.liveGraph || graph)){
+    view.lastSeenGraph=view.liveGraph||graph
+    noteGraph(canvas,view.lastSeenGraph,Date.now())
+  }
+  if(graph && !reducedMotion && !view.history) drawProcess(ctx, canvas, projected, byId, Date.now(), w, h)
+  if(!reducedMotion && view.showerAt!=null && t-view.showerAt<7500)meteors(ctx,w,h,t-view.showerAt)
 
   // The locked corner: shielded memories keep their shape, never their content. A quiet
   // labelled arc says "her secrets live here" and points at the notebook, not the data.
-  const shieldedCount = allNodes.filter((n) => n && n.kind === 'private_shielded').length
+  const shieldedCount = view.externalCard ? 0 : allNodes.filter(n=>n&&hidden(n)).length
   if (shieldedCount > 0) {
     ctx.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace'
     ctx.fillStyle = 'rgba(150,170,220,0.5)'

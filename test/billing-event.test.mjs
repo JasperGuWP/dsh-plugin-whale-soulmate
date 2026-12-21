@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readUsageRows } from '../packages/soulmate-core/usage.mjs';
+import { createHostTurnBilling } from '../packages/soulmate-core/runtime/host-turn-billing.mjs';
+import { readTurn } from '../packages/soulmate-core/runtime/cost-detail.mjs';
+
+const billing = {enabled:true,prices:[]}, vendorOf = () => 'deepseek';
+const noon = Date.parse('2026-12-21T12:00:00+08:00');
+const data = {provider:'deepseek-account',model:'deepseek-flash',usage:{inputTokens:1000000}};
+const first = {seq:1,type:'assistant/message',time:noon-1,data:{...data,messageId:'m'}};
+const last = {seq:3000,type:'compaction/summary',time:noon,data:{...data,compactionId:'c'}};
+test('ledger and paginated turn agree across noon including a replayed compaction',async t => {
+  const dir = await mkdtemp(join(tmpdir(),'sm-event-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const home = {usagePath:join(dir,'usage.jsonl')};
+  let handle;
+  const host = createHostTurnBilling({ctx:{on(name,fn){handle=fn;}},home,vendorOf,loadUsageConfig:async()=>({billing})});
+  for (const ev of [first,last,last]) await handle(null,ev);
+  host.dispose();
+  const rows = await readUsageRows(home.usagePath);
+  assert.deepEqual(rows.map(r=>r.cost.amount),[2,1]);
+  assert.equal(Date.parse(rows[0].at),noon-1);
+  const events = async q => q.beforeSeq === 3001 ? [last] : [first];
+  const result = await readTurn({from:1,to:3000,sessionId:'a'},{events},billing,vendorOf);
+  assert.equal(result.amount,3);
+  assert.equal(result.calls.length,2);
+  const missing = await readTurn({from:1,to:3000,sessionId:'a'},{events:async()=>[last]},billing,vendorOf);
+  assert.equal(missing.found,false);
+});

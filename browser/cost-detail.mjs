@@ -4,7 +4,7 @@ const { api } = require('./util.mjs')
 
 const money = n => Number.isFinite(n) ? '¥' + n.toFixed(4).replace(/\.?0+$/, '') : '—'
 const count = n => n.toLocaleString('zh-CN')
-function tariffHint(windows, minute) {
+function tariffHint(windows, { minute, x }) {
   const clock = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')
   let from = 0, to = 1440, peak = false
   for (const [a,b] of windows) {
@@ -13,17 +13,20 @@ function tariffHint(windows, minute) {
     if (minute < end) { from = start; to = end; peak = true; break }
     from = end
   }
-  return h('span', { className: 'sm-tariff-tip', role: 'tooltip' },
+  return h('span', { className: 'sm-tariff-tip', role: 'tooltip', style: { '--hover-x': x + 'px' } },
     '北京时间 ' + clock(minute),
     h('strong', { style: { color: peak ? '#ffbd59' : '#a9caff' } }, peak ? '峰时' : '平价'),
     clock(from) + '–' + clock(to))
 }
 
 function Wallet({ balance, tariff }) {
-  const [minute, setMinute] = React.useState(null)
+  const [point, setMinute] = React.useState(null)
   const hover = e => {
     const { left, width } = e.currentTarget.getBoundingClientRect()
-    if (width > 0) setMinute(Math.max(0, Math.min(1439, Math.floor((e.clientX - left) * 1440 / width))))
+    if (width > 0) {
+      const x = Math.max(0, Math.min(width, e.clientX - left))
+      setMinute({ x, minute: Math.min(1439, Math.floor(x * 1440 / width)) })
+    }
   }
   const now = Date.now()
   const mins = Math.max(1, Math.ceil((tariff.next - now) / 60000))
@@ -35,8 +38,8 @@ function Wallet({ balance, tariff }) {
       h('a', { href: 'https://platform.deepseek.com/usage', target: '_blank', rel: 'noopener noreferrer', title: 'DeepSeek 登录账号余额，含赠送余额' }, '余额 ↗'),
       h('b', { title: 'DeepSeek 账号人民币余额' }, Number.isFinite(balance) ? money(balance) : '暂不可用')),
     h('div', { className: 'sm-tariff' + (peak ? ' peak' : '') },
-      minute !== null && tariffHint(tariff.windows, minute),
-      h('span', { className: 'sm-clockbar', onMouseEnter: hover, onMouseMove: hover, onMouseLeave: () => setMinute(null) },
+      point !== null && tariffHint(tariff.windows, point),
+      h('span', { className: 'sm-clockbar', style: point ? { '--hover-x': point.x + 'px' } : undefined, onMouseEnter: hover, onMouseMove: hover, onMouseLeave: () => setMinute(null) },
         tariff.windows.map(([a,b]) => h('i', { key: a, style: { left: a / 24 * 100 + '%', width: (b-a) / 24 * 100 + '%' } })),
         h('em', { style: { left: Math.min(100,Math.max(0,(now-tariff.start)/864000)) + '%' } })),
       h('span', null, (peak ? '峰时' : '平价') + ' · ' + time + '后进入' + (peak ? '平价' : '峰时'))))

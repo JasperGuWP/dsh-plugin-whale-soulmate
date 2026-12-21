@@ -10,10 +10,10 @@ function rankModels(models, totals, currency) {
 
 // The API supplies sorted local date keys. Use UTC for calendar arithmetic so client
 // timezone and daylight saving never move a ledger day to a different week.
-function trendSeries(days, currency) {
+function trendSeries(days, currency, mode) {
   const list = days || []
   const span = list.length ? (Date.parse(list[list.length - 1].dateKey) - Date.parse(list[0].dateKey)) / 86400000 : 0
-  const unit = span >= 280 ? '月' : span >= 40 ? '周' : '日'
+  const unit = mode || (span >= 280 ? '月' : span >= 40 ? '周' : '日')
   const buckets = new Map()
   for (const day of list) {
     let key = day.dateKey
