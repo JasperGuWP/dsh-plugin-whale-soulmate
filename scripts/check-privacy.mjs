@@ -46,7 +46,9 @@ function check() {
   const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   const npm = process.env.npm_execpath
   if (!npm) throw Error('请通过 npm run check:privacy 运行')
-  const [pack] = JSON.parse(run(process.execPath, [npm, 'pack', '--dry-run', '--ignore-scripts', '--json']))
+  // Some npm versions run prepare even on a dry run. Keep build output out of JSON.
+  const manifest = run(process.execPath, [npm, 'pack', '--dry-run', '--ignore-scripts', '--foreground-scripts=false', '--json'])
+  const [pack] = JSON.parse(manifest)
   const files = new Set(pack.files.map(entry => entry.path))
   const git = (...args) => run('git', args)
   const paths = (...args) => git(...args, '-z').split('\0').filter(Boolean)

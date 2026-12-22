@@ -122,7 +122,7 @@ const direct = process.argv[1] && path.resolve(process.argv[1]) === path.resolve
 if (direct) {
   const bundle = await bundleSource()
   await writeFile(path.join(HERE, '..', 'client.js'), bundle, 'utf8')
-  console.log('client.js rebuilt:', bundle.split('\n').length, 'lines')
+  console.error('client.js rebuilt:', bundle.split('\n').length, 'lines')
 
   // Standalone star-sea bundle for the independent neuron window: same modules, no host
   // loader, no React — just the renderer surface on window.__neuronFx.
@@ -140,5 +140,5 @@ if (direct) {
   const { mkdir } = await import('node:fs/promises')
   await mkdir(outDir, { recursive: true })
   await writeFile(path.join(outDir, 'neuron-bundle.js'), neuronBundle, 'utf8')
-  console.log('neuron-bundle.js rebuilt:', neuronBundle.split('\n').length, 'lines')
+  console.error('neuron-bundle.js rebuilt:', neuronBundle.split('\n').length, 'lines')
 }
