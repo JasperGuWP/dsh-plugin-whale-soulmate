@@ -1,5 +1,5 @@
 // Inflated ♂/♀ balloon sprites — faithful port of the approved reference
-// D:\agent\gender-balloons\index.html (rubber-balloon material, cream card look).
+// gender-balloons/index.html (rubber-balloon material, cream card look).
 // The symbol is stroked into an alpha mask, blurred into a height field, then lit
 // per-pixel (diffuse + two speculars + rim) so it reads as a real inflated tube.
 // Sprites are cached per gender+color; minis are painted once, CSS does the bobbing.

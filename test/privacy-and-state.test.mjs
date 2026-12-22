@@ -91,10 +91,10 @@ test('privacy-firewall: blocks high-risk secrets and scrubs local paths/PII', as
   assert.equal(cookieCheck.allowed, false);
 
   const pathCheck = inspectAndScrub(
-    '我在 C:\\Users\\Administrator\\projects\\secret-app 调试，邮箱 test@example.com'
+    '我在 C:\\Users\\Alice\\projects\\secret-app 调试，邮箱 test@example.com'
   );
   assert.equal(pathCheck.allowed, true);
-  assert.ok(!pathCheck.scrubbedText.includes('Administrator'));
+  assert.ok(!pathCheck.scrubbedText.includes('Alice'));
   assert.ok(pathCheck.scrubbedText.includes('<HOME>/projects/secret-app'));
   assert.ok(pathCheck.scrubbedText.includes('<EMAIL>'));
 
@@ -147,7 +147,7 @@ test('privacy-firewall: scrubs POSIX/Windows paths, email, phone and LAN IPs', (
   assert.equal(posix.scrubbedText, 'see <HOME>/code/app and <HOME>/.config/x');
   assert.ok(posix.redactions.includes('path'));
 
-  const win = scrubText('open C:\\Users\\Administrator\\a\\b.txt now');
+  const win = scrubText('open C:\\Users\\Alice\\a\\b.txt now');
   assert.equal(win.scrubbedText, 'open <HOME>/a/b.txt now');
 
   const pii = scrubText('联系 13812345678 或 a.b@corp.io，服务器 192.168.1.20 / 10.0.0.5，公网 8.8.8.8');

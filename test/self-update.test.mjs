@@ -136,7 +136,7 @@ test('self-update: restart only self-restarts the desktop exe host', async () =>
   const { impl, calls } = fakeSpawn();
   const su = createSelfUpdate({
     getConfig: async () => conf, packageRoot: pkgRoot, warn: () => {}, spawnImpl: impl,
-    execPath: 'C:/self/dsh/DeepSeek Harness.exe',
+    execPath: 'C:/Program Files/DSH/DeepSeek Harness.exe',
   });
   const r = await su.restart();
   assert.equal(r.ok, true);

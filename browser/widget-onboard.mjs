@@ -1,5 +1,5 @@
 // Widget 30s onboarding — the approved balloon card from
-// D:\agent\gender-balloons\index.html, ported 1:1 into the plugin:
+// gender-balloons/index.html, ported 1:1 into the plugin:
 // cream-light scene, inflated ♂/♀ canvas balloons (bob / squash / ✓ badge),
 // countdown chip, nickname input, dark confirm + confetti, sound chip (default on).
 // Flow: gender → filtered personality cards → auto-save → 30s countdown → confirm.

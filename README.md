@@ -55,7 +55,9 @@
 
 <a id="release-guide"></a>
 
-## 新版亮点 · v0.2.288
+## 新版亮点 · v0.2.289
+
+本版清理了构建产物与文档中的本机路径，并在打包和持续集成时检查常见敏感信息。检查只在开发和发布时运行，升级后无需重新设置抖音联系人。
 
 [下载最新安装包](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) · [npm](https://www.npmjs.com/package/dsh-plugin-whale-soulmate) · [安装说明](#快速安装)
 
@@ -311,7 +313,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 ```bash
 # 方式二：从 GitHub Release 下载 tarball 安装（离线 / 指定渠道时用）
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.288.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.289.tgz
 ```
 
 ```bash
@@ -332,8 +334,8 @@ dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93
 
 ```bash
 npm pack
-# 使用上一步输出的文件名，以下以 v0.2.288 为例
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.288.tgz
+# 使用上一步输出的文件名，以下以 v0.2.289 为例
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.289.tgz
 dsh --patch ./cordis.patch.yml
 ```
 
@@ -375,9 +377,12 @@ node install-skin.mjs <素材文件夹> --id <皮肤id>
 
 ```bash
 npm run build:client     # browser/*.mjs → client.js + 星海独立窗口 bundle
-npm test                 # node --test，700+ 用例
+npm run check:privacy    # 检查 Git 文件及 npm 打包清单中的敏感信息
+npm test                 # node --test
 npm run preview          # 本地演示宿主（含演示数据）
 ```
+
+发布前在仓库根目录运行 `npm pack`。打包、从目录运行 `npm publish` 和 GitHub CI 都会检查常见敏感信息。若检查失败，按文件名和行号清理后重试。直接发布已有的 `.tgz` 或使用 `--ignore-scripts` 会跳过打包检查，请只上传本次检查通过后生成的包。截图、视频和自由文本中的私人内容仍需人工复核。
 
 - 改前端请编辑 `browser/`，勿手改 `client.js`（构建产物）。
 - 改 node 后重启 dsh；改 browser 后重建并刷新页面。
@@ -447,7 +452,9 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 
 ![Intent autonomy and experience panel](docs/showcase/intent-experience.png)
 
-### What's new in v0.2.288
+### What's new in v0.2.289
+
+This patch removes local machine paths from build output and documentation. Packaging and CI now check for common sensitive data. The checks run outside the desktop plugin and leave your Douyin settings unchanged.
 
 [GitHub release](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) · [npm package](https://www.npmjs.com/package/dsh-plugin-whale-soulmate) · [Installation](#install)
 
@@ -627,7 +634,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 
 # 2) from the latest GitHub Release tarball
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.288.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.289.tgz
 
 # 3) pin a Git commit and allow this package to run prepare in the profile’s allowBuilds
 dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b
@@ -647,9 +654,12 @@ dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93
 
 ```bash
 npm run build:client   # browser/*.mjs → client.js + star-sea window bundle
-npm test               # node --test, 700+ cases
+npm run check:privacy  # check Git files and the npm package file list
+npm test               # node --test
 npm run preview        # local demo host with seeded data
 ```
+
+Run `npm pack` from the repository root before a release. Packing, publishing from this directory and GitHub CI check for common sensitive data. Publishing an existing tarball or using `--ignore-scripts` bypasses the packaging check. Upload only a freshly checked build and review media and personal details in prose manually.
 
 Edit `browser/` sources; do not hand-edit generated `client.js`. README showcase assets can be reproduced with `node server-mock/neuron-smoke-harness.mjs` (star-sea) and `node server-mock/panel-showcase-harness.mjs` (panel, fictional demo data).
 

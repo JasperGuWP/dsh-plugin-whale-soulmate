@@ -92,7 +92,7 @@ const { BILLING_CSS } = require('./styles-billing.mjs')
 .sm-close{position:absolute;right:20px;top:16px;width:28px;height:28px;display:grid;place-items:center;border:.5px solid var(--dsw-alias-border-l2,#0000001a);border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-specific-menu,var(--dsw-alias-bg-base,#fff));color:var(--dsw-alias-label-secondary,#61666b);font:inherit;font-size:14px;line-height:1;cursor:pointer;transition:background .15s}
 .sm-close:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f5);color:var(--dsw-alias-label-primary,#0f1115)}
 
-/* Onboarding: the approved balloon card (D:\agent\gender-balloons\index.html).
+/* Onboarding: the approved balloon card (gender-balloons/index.html).
    Cream-light scene with drifting warm blobs; white card; inflated ♂/♀ canvas
    balloons; countdown chip; dark confirm + confetti. Scoped to .sm-onb so the
    settings page keeps its flat instrument language. */

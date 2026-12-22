@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-whale-soulmate",
-  "version": "0.2.288",
+  "version": "0.2.289",
   "description": "Modular, pluggable AI companion (Soulmate) for DeepSeek Harness: persona + LLM Wiki memory + five-layer privacy firewall + desktop pet + AIGC cloud sync.",
   "type": "module",
   "main": "index.js",
@@ -31,7 +31,8 @@
     "prepare": "node browser/build.mjs",
     "pretest": "node browser/build.mjs",
     "test": "node --test test/*.test.mjs",
-    "prepack": "node browser/build.mjs",
+    "check:privacy": "node scripts/check-privacy.mjs",
+    "prepack": "node browser/build.mjs && node scripts/check-privacy.mjs",
     "preview": "node server-mock/preview-server.mjs"
   },
   "dsh": {

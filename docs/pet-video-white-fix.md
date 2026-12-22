@@ -38,7 +38,7 @@ chromakey 只改 alpha 不改色；GIF 由 webm 生成，忠实继承品红。
 
 ## 同步与备份
 - 仓库 assets/pet-winterboy-chibi/（35 文件）与已安装
-  `C:\Users\Administrator\.dsh\profiles\desktop\node_modules\dsh-plugin-whale-soulmate\assets\pet-winterboy-chibi\` 已覆盖。
+  `~/.dsh/profiles/desktop/node_modules/dsh-plugin-whale-soulmate/assets/pet-winterboy-chibi/` 已覆盖。
 - 旧品红版本备份：`output/pet-video-winterboy/backup-pink-webm/`、`backup-pink-png/`。
 - 复跑：`node output/pet-video-winterboy/rewhite.mjs [state...]` → verify.mjs → fallback.mjs → gifmake-all.mjs → 复制 assets。
 
