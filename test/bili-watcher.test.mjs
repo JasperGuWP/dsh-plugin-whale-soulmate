@@ -640,7 +640,8 @@ test('plugin wiring: soulmate_video_watch tool, POST /video-watch route and the 
   await withEnv(allVideos(), { search: [{ bvid: BV_B, title: '独立开发' }] }, async ({ service, registeredTools, routes }) => {
     const summary = await service.getState();
     assert.ok(summary);
-    assert.equal(registeredTools.size, 23, '10 v1 + bili_manage + bili_action + video_consent + 2 trust + weather + 7 official-qq tools');
+    assert.equal(registeredTools.size, 24, '10 v1 + bili_manage + bili_action + video_consent + 2 trust + weather + 7 official-qq tools + douyin');
+    assert.ok(registeredTools.has('soulmate_douyin'));
     assert.ok(registeredTools.has('soulmate_bili_manage'), 'bili auth manage tool registered');
     assert.ok(registeredTools.has('soulmate_memory_promise'), 'v3 promise tool registered');
     assert.ok(registeredTools.has('soulmate_memory_resolve_conflict'), 'v3 conflict tool registered');

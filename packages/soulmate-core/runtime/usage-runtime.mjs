@@ -158,14 +158,14 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
     };
     const vendor = vendorOf(route.provider);
     const nowMs = out?.billingTime ?? Date.now();
-    const price = cfgUsage.billing.enabled && !(error && str(kind).startsWith('screen'))
+    const price = cfgUsage.billing.enabled && !(error && (kind==='douyin'||str(kind).startsWith('screen')))
       ? resolvePrice({ ...route, vendor }, { overrides: cfgUsage.billing.prices, official: cfgUsage.billing.official, atMs: nowMs })
       : null;
     const row = buildUsageRow({
       nowMs, kind, trigger, usage, vendor, price,
       prompt: str(prompt),
       reply: replyText || str(fallbackReply),
-      note: error ? (str(kind).startsWith('screen') ? 'vision call failed' : `call failed: ${errMsg(error)}`) : capCheck.reason,
+      note: error ? (kind==='douyin'?'douyin call failed':str(kind).startsWith('screen') ? 'vision call failed' : `call failed: ${errMsg(error)}`) : capCheck.reason,
       model: route.model,
       provider: route.provider,
     });
@@ -307,7 +307,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       // user (toast + audit) — never a silent substitution.
       const retriable = (f) => f?.kind === 'error'
         && (/UNKNOWN_MODEL|AUTH|QUOTA|RATE|EXHAUST|INVALID/i.test(`${str(f.failure?.code)} ${str(f.failure?.message)}`));
-      if (!image && kind!=='voice' && !text.trim() && retriable(finish)) {
+      if (!image && kind!=='douyin' && kind!=='voice' && !text.trim() && retriable(finish)) {
         const fromRoute = `${provider}/${model}`;
         const fromReason = str(finish?.failure?.message) || str(finish?.failure?.code) || 'provider error';
         try {

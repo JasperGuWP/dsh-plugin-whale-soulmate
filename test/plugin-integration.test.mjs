@@ -126,7 +126,8 @@ test('plugin-integration: registers tools, systemPrompt, ctx.soulmate service, a
     assert.ok(registeredTools.has('soulmate_video_surf'));
     assert.ok(registeredTools.has('soulmate_im_send'));
     assert.ok(registeredTools.has('soulmate_im_manage'));
-    assert.equal(registeredTools.size, 23, '10 v1 + bili_manage + bili_action + video_consent + 2 trust + weather + 7 official-qq tools');
+    assert.equal(registeredTools.size, 24, '10 v1 + bili_manage + bili_action + video_consent + 2 trust + weather + 7 official-qq tools + douyin');
+    assert.ok(registeredTools.has('soulmate_douyin'));
     assert.ok(registeredTools.has('soulmate_bili_action'));
     assert.ok(registeredTools.has('soulmate_memory_promise'));
     assert.ok(registeredTools.has('soulmate_memory_resolve_conflict'));
@@ -197,7 +198,8 @@ test('plugin-integration: dynamic persona system-prompt section follows name, ev
     const { mockCtx, promptSections, dispose } = createMockCtx(dir);
     apply(mockCtx, {});
     await mockCtx.soulmate.ready;
-    assert.equal(promptSections.length, 1);
+    assert.equal(promptSections.length, 2);
+    assert.match(promptSections.find(x=>x.name==='soulmate:douyin').text,/soulmate_douyin[\s\S]*autoSurf/);
     const section = promptSections[0];
     const sectionText = (ctx = {}) => (typeof section.text === 'function' ? section.text(ctx) : section.text);
 

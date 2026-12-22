@@ -28,7 +28,7 @@ import { addCost, computeCost, isCost, lacksTokenSplit } from './billing.mjs';
 export const USAGE_TRIGGERS = Object.freeze(['auto', 'user']);
 /** The automatic work that must live inside the daily cap. */
 export const AUTO_KINDS = Object.freeze([
-  'screen', 'screen-test', 'voice',
+  'screen', 'screen-test', 'voice', 'douyin',
   'proactive',
   'im',
   'dream',

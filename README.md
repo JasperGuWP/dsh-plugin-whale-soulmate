@@ -31,7 +31,7 @@
 形态：**Bundle 组合包**（npm 包，`dsh.bundle.patch`），双半侧 —— node（`index.js`）+ browser（`client.js`）。
 架构说明见 [`docs/DESIGN.md`](./docs/DESIGN.md)；版权与致谢见 [`NOTICE.md`](./NOTICE.md)。
 
-[新版功能与使用入口](#release-guide) · [快速安装](#快速安装) · [皮肤下载与修复](#按需下载皮肤)
+[新版功能与使用入口](#release-guide) · [抖音使用说明](#douyin-guide) · [快速安装](#快速安装) · [皮肤下载与修复](#按需下载皮肤)
 
 ## 一眼看懂 ✨
 
@@ -55,7 +55,7 @@
 
 <a id="release-guide"></a>
 
-## 新版亮点 · v0.2.270
+## 新版亮点 · v0.2.288
 
 [下载最新安装包](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) · [npm](https://www.npmjs.com/package/dsh-plugin-whale-soulmate) · [安装说明](#快速安装)
 
@@ -63,12 +63,33 @@
 
 | 想做什么 | 去哪里 |
 |---|---|
+| 一起刷抖音、分享视频或自动回复私信 | [抖音 → 自主冲浪与私信 / 私信陪聊](#douyin-guide) |
 | 让她开口、看图或陪你看屏幕 | 陪伴中心 → 语音与看图 |
 | 调整桌宠反应、玩游戏、看纪念日 | 陪伴中心 → 概览 / 动作 / 小游戏 / 相册 |
 | 找回一段往事 | 记忆神经网络 → 探索星海 |
 | 修正记忆、查看日报或迁移数据 | 记忆与备份 |
 | 查某一轮为什么花了这么多钱 | 展开回复下的「本轮费用」，或进入「用量统计」 |
 | 更新插件或修复皮肤 | 设置页「检查更新」 / 称呼与形象 → 重新下载皮肤 |
+
+<a id="douyin-guide"></a>
+
+### 抖音使用说明 · 一起看、分享和私信
+
+在桌面端打开 **soulmate → 抖音**。插件通过独立窗口操作抖音网页版，使用你登录的账号，不需要申请 Bot。只想一起看视频时，完成第一步即可。
+
+> **保存前请注意** 「自动私信指定联系人」默认勾选。填入联系人并保存后，核对通过就能以你的账号自动发消息，重启后也会尝试恢复。请先征得对方同意。只想试用时，先取消勾选再保存。定时循环冲浪需要另行开启。
+
+1. **登录和陪看。** 点「登录 / 私信」，在独立窗口完成登录。点「推荐页」浏览，或粘贴抖音分享链接。在「陪看与感想」中预览要分析的画面或音频，确认后再交给模型。可在「抖音专用模型」跟随 DSH 当前模型或单独选择。
+2. **绑定主私信人。** 在「自主冲浪与私信」填入对方的完整主页链接，例如 `https://www.douyin.com/user/<用户标识>`。也可填准确昵称或页面可见的抖音号。确认已关注对方、消息列表里有一对一聊天，再点「保存私信设置」。手动模式可点「识别主私信人」核对。留空只会在手动识别时尝试关注列表第一位，不会自动绑定。核验通过的指定联系人按主人称呼交流。
+3. **先试一轮。** 点「只冲浪并生成草稿」，检查收件人与内容，点「核对并发送」才会发出这条草稿。想逐条审核回复，可在「私信陪聊」打开消息列表，进入对应单聊，点「识别当前聊天」和「开启逐条确认」。
+4. **分享视频卡片。** 开启自动私信，保留「允许分享冲浪作品」与「主动发起聊天」，连接后点「自主冲浪 · 分享卡片并聊天」。每轮看 6 条，DSH 根据人格、心情、兴趣和前 3 条的标题选片。没有合适的就跳过。选中后从视频右侧的分享按钮找到同一位主私信人，核对昵称、头像和主页，最多分享 1 张原生卡片。确认聊天中出现新卡片后，再发一句相关留言，继续浏览和监听回复。
+5. **定时循环。** 进入「私信陪聊 → 频率、免打扰与上限」，勾选「定时循环冲浪」和「优先分享近 24 小时新看的抖音作品」，点「保存陪聊设置」。默认间隔 120 分钟，北京时间 22:00–次日 08:00 免打扰，每天默认 8 次发送尝试。卡片和留言各占 1 次，回复也计入额度。剩余不足 2 次时不启动定时冲浪。
+
+**交给 DSH 操作**　完成授权后，可以说“查看抖音下次冲浪时间和剩余额度”或“现在冲浪一轮，有合适的就分享给主私信人”。插件内置了 `soulmate_douyin` 操作说明，无需额外创建计划任务。
+
+**暂停与排查**　保持 DSH 运行、抖音已登录并停留在对应单聊。监听只处理当前聊天中新出现的文字。切换聊天或关窗会暂停。遇到同名、找不到聊天或登录过期，先核对主页和消息列表，再点「重新连接自动私信」。发送结果不明时先查抖音聊天记录，避免重复发送。「停止本轮」结束本轮浏览，「停止陪聊」同时关闭自动私信。只想停掉循环时，取消定时循环并保存。
+
+**数据与费用**　抖音与 B 站分开设置和存储。抖音本地记录位于 `~/.dsh/soulmate/douyin/`。选片、分析和回复可能将人格摘要、兴趣标签、作品标题、确认的媒体、当前联系人的近期对话与关系备注发送给所选模型，并产生调用费用。主人称呼不会授予对方读取主会话或记忆星海私密内容的权限。
 
 ### 🎙️ 先试听，再选语音包
 
@@ -290,7 +311,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 ```bash
 # 方式二：从 GitHub Release 下载 tarball 安装（离线 / 指定渠道时用）
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.270.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.288.tgz
 ```
 
 ```bash
@@ -311,8 +332,8 @@ dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93
 
 ```bash
 npm pack
-# 使用上一步输出的文件名，以下以 v0.2.270 为例
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.270.tgz
+# 使用上一步输出的文件名，以下以 v0.2.288 为例
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.288.tgz
 dsh --patch ./cordis.patch.yml
 ```
 
@@ -369,6 +390,8 @@ index.js                 # node 入口
 cordis.patch.yml         # Bundle / patch 声明
 packages/soulmate-core/  # 记忆 / 人设 / 意图 / 经验 / 隐私 / 调度 / 路由 / 工具
 packages/soulmate-home/  # 桌宠状态机
+packages/soulmate-douyin/ # 抖音陪看、分享、私信与定时冲浪
+runtime/douyin-window/   # 抖音独立窗口与网页交互
 packages/soulmate-bili/  # B 站扩展（冲浪 / 理解 / 自主互动）
 packages/soulmate-im/    # IM 扩展（微信 / QQ / 飞书 / 钉钉）
 browser/                 # 前端源模块（面板 / 星海 / 桌宠）
@@ -424,11 +447,26 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 
 ![Intent autonomy and experience panel](docs/showcase/intent-experience.png)
 
-### What's new in v0.2.270
+### What's new in v0.2.288
 
 [GitHub release](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) · [npm package](https://www.npmjs.com/package/dsh-plugin-whale-soulmate) · [Installation](#install)
 
 Restart DSH after updating. The Chinese labels below match the controls in the **soulmate** panel.
+
+#### Douyin · 抖音
+
+Open **soulmate → 抖音** in desktop DSH. The plugin uses the Douyin website in a separate window. Click **登录 / 私信** to sign in yourself. Open **推荐页** or paste a video link. Preview media under **陪看与感想** before requesting analysis.
+
+> **Automatic DMs are checked by default.** Once you save a named contact and verification succeeds, the plugin can send from your account without asking each time and reconnect after restart. Get the recipient’s consent first. For a manual trial, clear **自动私信指定联系人** before saving. Scheduled surfing has a separate opt-in.
+
+1. Under **自主冲浪与私信**, set **主私信人** to the full profile URL (`https://www.douyin.com/user/<id>`), exact nickname or visible Douyin ID. Follow the recipient and make sure an existing one-to-one chat is visible in Messages. Click **保存私信设置**. A verified primary contact receives the owner form of address. A blank field only suggests the first visible follow for manual identification and never authorizes automatic sending.
+2. Choose **只冲浪并生成草稿** to review a draft. Check the recipient and text before clicking **核对并发送**. To review each reply, open the conversation and choose **识别当前聊天 → 开启逐条确认**.
+3. For a live round, enable automatic DMs, **允许分享冲浪作品** and **主动发起聊天**. Once connected, choose **自主冲浪 · 分享卡片并聊天**. DSH browses six videos and considers the first three by title, personality, mood and interests. It skips unsuitable rounds. It checks the profile, name and avatar, shares at most one native card through Douyin’s Share menu and waits for the card to appear in chat before adding a personal comment.
+4. Under **私信陪聊 → 频率、免打扰与上限**, enable **定时循环冲浪** and **优先分享近 24 小时新看的抖音作品**, then click **保存陪聊设置**. Defaults are every 120 minutes, quiet hours from 22:00 to 08:00 Beijing time and eight send attempts per day including replies. Scheduled rounds need two available attempts for the card and comment. Ask DSH when the next round is due or request a round now. No external scheduler is needed.
+
+Keep DSH running and the matching chat open to receive new text replies. If disconnected, verify the profile and login before clicking **重新连接自动私信**. Check chat history before retrying an uncertain send. **停止本轮** ends the current round. **停止陪聊** also disables automatic DMs.
+
+Douyin records are separate from Bilibili under `~/.dsh/soulmate/douyin/`. The current DSH model or your **抖音专用模型** may receive titles, confirmed media, personality and interest summaries, recent messages with this contact and relationship notes. Model charges may apply.
 
 #### Voice and vision · 陪伴中心 → 语音与看图
 
@@ -572,6 +610,7 @@ Transparent video sprites: flick-throw with gravity bounces and a landing squash
 | Usage | Per-turn costs, time-of-day rates, budget alerts, history rebuild and CSV export |
 | Desktop pet | Seven PNG + VP9-alpha WebM skins; drag / tap / think / walk / character-specific motions |
 | On-demand skins | First-use download from GitHub Releases with size + SHA-256 checks and an offline cache |
+| Douyin | Watch together, review drafts, share native cards, schedule rounds and reply to a verified contact |
 | Bilibili | Video/article understanding, interest learning, scheduled surfing, guarded autonomous engagement |
 | IM bots | WeChat / QQ / Feishu / DingTalk sharing one persona and memory; official QQ bot bundled, whitelist-only proactive |
 | Model routing | Background calls follow DSH's live model selection; reroutes are always announced |
@@ -588,7 +627,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 
 # 2) from the latest GitHub Release tarball
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.270.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.288.tgz
 
 # 3) pin a Git commit and allow this package to run prepare in the profile’s allowBuilds
 dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b

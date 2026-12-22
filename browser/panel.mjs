@@ -7,6 +7,7 @@ const { drawAvatar } = require('./avatar.mjs')
 const { deleteSprite } = require('./sprite.mjs')
 const { statusCard, schedulingCard, personaCard } = require('./panel-cards.mjs')
 const { usageCard } = require('./panel-usage.mjs')
+const { Douyin }=require('./douyin.mjs')
 const { LifeCenter }=require('./life-center.mjs')
 const { CompanionCenter } = require('./companion-center.mjs')
 const { diaryCard } = require('./panel-diary.mjs')
@@ -586,7 +587,8 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
       const neuronCard = h(NeuronCard, { key: 'neurons', mem, onNote: setNote })
 
       const tabs = [
-        { id: 'surf', label: '冲浪', feature: true },
+        { id: 'surf', label: 'B站冲浪', feature: true },
+        { id:'douyin',label:'抖音',feature:true },
         { id: 'dsbot', label: 'DsBot', feature: true },
         { id: 'identity', label: '称呼与形象', feature: true },
         { id: 'status', label: '状态总览' },
@@ -646,6 +648,7 @@ const { SoulShareCard } = require('./panel-soul-share.mjs')
         identity: [identity, lookPetCardEl, h(SoulShareCard, { key: 'soul-share', onImported: load })],
         rhythm: [rhythmCard],
         surf: [surfPage],
+        douyin:[h(Douyin,{key:'douyin'})],
         usage: [usageCard({ usage, onPricesSaved: billing => {
           setUsage(prev => ({ ...prev, config: { ...prev.config, billing }, billing: { ...prev.billing, priceRevision: 'saved-' + Date.now() } }))
           loadUsage(true)

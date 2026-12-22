@@ -82,7 +82,7 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
    expire=setTimeout(close,18000)
  }
  hit.addEventListener('contextmenu',context)
- chip.onclick=()=>speech.active()?speech.halt():jump('life',focus)
+ chip.onclick=()=>speech.active()?speech.halt():life.douyinAt&&!focus?jump('douyin'):jump('life',focus)
  function sync(data){
    life=data.life||{};options=life.options||{};speech.sync(life)
    const v=life.visual,p=getPet()
@@ -131,7 +131,7 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
    const task=life.tasks?.[0],notice=life.notice,wait=task?.key==='wait'
    focus=options.tasks&&(wait?task:Date.now()-notice?.at<12000?notice:task)
    const mood=life.mood?'✧ '+life.mood:''
-   const msg=speech.label()||(focus?(life.tasks.length?'● '+life.tasks.length+' · ':'')+focus.label:options.stickers&&(Date.now()<until?smile:life.anniversaries?.length?'🎂 '+life.anniversaries[0].title:mood))
+   const msg=speech.label()||(!focus&&life.douyinAt?'抖音 · 想和你分享一条 ↗':'')||(focus?(life.tasks.length?'● '+life.tasks.length+' · ':'')+focus.label:options.stickers&&(Date.now()<until?smile:life.anniversaries?.length?'🎂 '+life.anniversaries[0].title:mood))
    if(!msg||life.quiet&&!wait&&!speech.active()||p.m.dragging){box.style.display='none';return}
    if(chip.textContent!==msg)chip.textContent=msg
    chip.style.display=box.style.display='block'

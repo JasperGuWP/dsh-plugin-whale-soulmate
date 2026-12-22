@@ -11,6 +11,7 @@ const K = {
 }
 
 const KIND_LABEL = {
+  douyin: '抖音陪看',
   proactive: '主动搭话',
   boot: '开机问候',
   handoff: '窗满交接',

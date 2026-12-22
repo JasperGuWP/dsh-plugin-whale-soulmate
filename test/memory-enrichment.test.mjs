@@ -463,7 +463,8 @@ test('MEMORY_GUIDE mentions 主人翁语气 and identity/boundary/ritual/wiki co
   try {
     const { mockCtx, promptSections, dispose } = createMockCtx(dir);
     apply(mockCtx, {});
-    assert.equal(promptSections.length, 1);
+    assert.equal(promptSections.length, 2);
+    assert.match(promptSections.find(x=>x.name==='soulmate:douyin').text,/soulmate_douyin[\s\S]*autoSurf/);
     const text = typeof promptSections[0].text === 'function' ? promptSections[0].text() : promptSections[0].text;
     assert.match(text, /主人翁第一人称/);
     assert.match(text, /identity:/);

@@ -160,10 +160,12 @@ export function createLife(home,pushEvent,warn=()=>{}){
     }
   }
   function jump({id,tab}){
-    if(tab&&!['life','companion','usage','identity','neurons'].includes(tab))throw Error()
+    if(tab&&!['life','companion','usage','identity','neurons','douyin'].includes(tab))throw Error()
     if(!tab&&(!id||![...active.values(),...recent].some(r=>r.id===id&&r.source==='DSH')))throw Error()
     navigate={id:tab?'':id,tab,at:Date.now()}
   }
+  let suggestion=0
+  function suggestDouyin(){if(!quiet())suggestion=Date.now()}
   let visual
   function reactToImage(action,label){
     if(quiet())return
@@ -184,9 +186,9 @@ export function createLife(home,pushEvent,warn=()=>{}){
     const anniversaries=options.dates.filter(d=>day>=d.date&&day.slice(5)===d.date.slice(5))
     if(day===hundred)anniversaries.push({title:'相伴百日',date:hundred})
     if(day>met&&day.slice(5)===met.slice(5))anniversaries.push({title:'相伴 '+(Number(day.slice(0,4))-Number(met.slice(0,4)))+' 周年',date:met})
-    return {visual:Date.now()-visual?.at<12000?visual:undefined,records:state.records||{},met,hundred,options,quiet:quiet(),tasks,recent:[...recent],notice,navigate,daily,badges,xp:state.xp||0,
+    return {douyinAt:Date.now()-suggestion<15000?suggestion:undefined,visual:Date.now()-visual?.at<12000?visual:undefined,records:state.records||{},met,hundred,options,quiet:quiet(),tasks,recent:[...recent],notice,navigate,daily,badges,xp:state.xp||0,
       mood:emotion?.until>Date.now()?emotion.name:'',signal:tasks[0]?.key==='wait'?tasks[0]:latest,
       today:day,anniversaries}
   }
-  return {reactToImage,event,save,earn,recordGame,typing,jump,snapshot,quiet}
+  return {suggestDouyin,reactToImage,event,save,earn,recordGame,typing,jump,snapshot,quiet}
 }

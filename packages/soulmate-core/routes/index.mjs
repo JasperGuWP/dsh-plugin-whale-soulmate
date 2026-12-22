@@ -35,6 +35,7 @@ export function buildRoutes(deps) {
     ...cloudRoutes(deps),
     ...eventRoutes(deps),
     ...surfRoutes(deps),
+    ...(deps.douyin?.routes || []),
     ...imChatRoutes(deps),
     ...updateRoutes(deps),
     ...chatRoutes(deps),
