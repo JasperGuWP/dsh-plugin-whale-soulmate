@@ -150,3 +150,20 @@ test('badge: restart gives immediate feedback and releases lock on error',async(
   assert.match(texts(Badge({})).join(''),/重启助手未就绪/);
   assert.equal(btnByText(Badge({}),'重启').props.disabled,false);
 });
+
+test('更新选项始终可打开，安装中和待重启时禁止重复安装', async () => {
+  for (const phase of ['idle','error','installing','installed']) {
+    for (const restarting of [false,true]) {
+      const Badge = await loadBadge({0:{phase,available:true,latest:'2',current:'1',canUseDsh:true},5:restarting})
+      const opts = Badge().children.find(n=>n.props?.key==='opts')
+      assert.ok(opts,phase)
+      const tree = opts.type(opts.props)
+      assert.equal(btnByText(tree,'更新选项').props.disabled,false)
+      assert.equal(btnByText(tree,'关闭').props.disabled,false)
+      assert.equal(btnByText(tree,'导入 .tgz').props.disabled,restarting||phase==='installing'||phase==='installed')
+      assert.equal(btnByText(tree,'网络诊断').props.disabled,restarting||phase==='installing')
+      if (phase==='installed'||phase==='installing') assert.equal(btnByText(tree,'安装 2'),undefined)
+      if (phase==='installed') assert.match(texts(tree).join(''),/请重启 DSH/)
+    }
+  }
+})

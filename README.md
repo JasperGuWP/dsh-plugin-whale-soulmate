@@ -55,6 +55,10 @@
 
 <a id="release-guide"></a>
 
+## v0.2.314 · 更新选项始终可见
+
+安装中、等待重启和重启时，都能在设置页右上角打开「更新选项」查看来源和安装方式。为避免重复安装，切换来源和导入安装包会暂时停用，重启完成后恢复。
+
 ## v0.2.313 · 更新来源、桌面重启与桌宠显示
 
 ### 从 v0.2.310 升级
@@ -384,7 +388,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 ```bash
 # 方式二：从 GitHub Release 下载 tarball 安装（离线 / 指定渠道时用）
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.313.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.314.tgz
 ```
 
 ```bash
@@ -405,8 +409,8 @@ dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93
 
 ```bash
 npm pack
-# 使用上一步输出的文件名，以下以 v0.2.313 为例
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.313.tgz
+# 使用上一步输出的文件名，以下以 v0.2.314 为例
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.314.tgz
 dsh --patch ./cordis.patch.yml
 ```
 
@@ -522,6 +526,10 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 **🧠 Intent autonomy + experience** — greetings, good videos, due promises become opportunities she judges from her persona: speak / share / stay silent / defer. Restraint goes into her inner notebook. The experience layer learns tact weekly from your responses — **the five persona traits are never touched**.
 
 ![Intent autonomy and experience panel](docs/showcase/intent-experience.png)
+
+### What's new in v0.2.314
+
+**更新选项** stays visible during installation, while a restart is pending, and during restart. You can review the update source and installation method. Switching sources and installing another package are disabled until DSH restarts.
 
 ### What's new in v0.2.313
 
@@ -735,7 +743,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 
 # 2) from the latest GitHub Release tarball
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.313.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.314.tgz
 
 # 3) pin a Git commit and allow this package to run prepare in the profile’s allowBuilds
 dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b
