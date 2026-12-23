@@ -1,13 +1,15 @@
 // 插件自更新:三渠道检查——本地打包源目录 / npm registry / GitHub Releases,取最高版本;
 // 面板一键下载(远程包先校验 integrity/大小)→ pnpm add → 按需重启桌面端。
 // 只在「装在 profile 里」的副本上生效:repo 源码副本(packageRoot 不含 node_modules)不自我安装。
+import { launchRestart } from './update-restart.mjs';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, basename, dirname, isAbsolute } from 'node:path';
-import { appendJsonl } from '../state.mjs';
-import { probeRemoteChannels, downloadUpdateTgz } from './update-channels.mjs';
+import { choosePackage, stagePackage, verifyStaged } from './update-import.mjs';
+import { appendJsonl, saveConfigAuto } from '../state.mjs';
+import { registries, modes, probeRemoteChannels, downloadUpdateTgz } from './update-channels.mjs';
 
 const DEFAULT_INTERVAL_SEC = 300;
 
@@ -65,11 +67,18 @@ export function createSelfUpdate(deps) {
   const allowRemote = !!deps.fetchImpl || inProfile;
   const [outer, nested] = packageRoot.split(/[\\/]node_modules[\\/]\.pnpm[\\/]/);
   const profileDir = nested ? outer : dirname(dirname(packageRoot));
+  const cacheDir = deps.cacheDir || join(homedir(), '.dsh', 'soulmate', 'cache', 'updates');
+  let staged, choosing = false, expiry;
+  const dshCli = join(dirname(execPath),'resources','app.asar','dsh','node_modules','@deepseek-ai','dsh-desktop-host','lib','cli.js');
+  const canUseDsh = process.platform === 'win32' && basename(execPath) === 'DeepSeek Harness.exe'
+    && profileDir.toLowerCase() === join(homedir(),'.dsh','profiles','desktop').toLowerCase()
+    && existsSync(join(dirname(execPath),'resources','app.asar'));
   let timer = null;
   let disposed = false;
   let busy = false;
+  let restarting = false;
   const state = {
-    current: '', latest: '', available: false, tgz: '', phase: 'idle', error: '',
+    canUseDsh, mode: 'auto', enabled: true, current: '', latest: '', available: false, tgz: '', phase: 'idle', error: '',
     channel: '', remoteUrl: '', integrity: '', bytes: 0, channels: {}, channelErrors: {},
   };
 
@@ -107,9 +116,13 @@ export function createSelfUpdate(deps) {
     await readCurrent();
     const cfg = (await (getConfig && getConfig())) || {};
     const u = cfg.update || {};
-    const sourceDir = String(u.sourceDir || '').trim();
-    const wantNpm = u.checkNpm !== false;
-    const wantGithub = u.checkGithub !== false;
+    state.enabled = u.enabled !== false;
+    state.mode = u.mode ?? 'auto';
+    if (!modes.includes(state.mode)) throw new Error('请选择内置更新源');
+    const multi = ['auto', 'official'].includes(state.mode);
+    const sourceDir = multi ? String(u.sourceDir || '').trim() : '';
+    const wantNpm = multi ? u.checkNpm !== false : state.mode !== 'github';
+    const wantGithub = multi ? u.checkGithub !== false : state.mode === 'github';
     downloads = [];
     if (!inProfile || u.enabled === false || (!sourceDir && !wantNpm && !wantGithub)) {
       Object.assign(state, { channels: {}, channelErrors: {}, remoteUrl: '', integrity: '', bytes: 0 });
@@ -129,7 +142,7 @@ export function createSelfUpdate(deps) {
     state.channelErrors = {};
     if (candidates.length) state.channels.local = candidates[0].version;
     if (allowRemote && (wantNpm || wantGithub)) {
-      const { candidates: remote, errors } = await probeRemoteChannels(fetchImpl, { npm: wantNpm, github: wantGithub });
+      const { candidates: remote, errors } = await probeRemoteChannels(fetchImpl, { npm: wantNpm, github: wantGithub, mode: state.mode });
       for (const r of remote) {
         candidates.push(r);
         state.channels[r.channel] = r.version;
@@ -155,27 +168,89 @@ export function createSelfUpdate(deps) {
     if (!busy && state.phase === 'error' && state.latest) { state.phase = 'idle'; state.error = ''; }
   }
 
-  /** 面板「更新」:远程包先下载+校验到缓存,再 pnpm add;跑完需重启才生效。 */
-  async function install() {
+  // Only allow built-in source names. Never persist a caller-supplied registry URL.
+  async function selectMode(mode) {
+    if (!modes.includes(mode) || !deps.home) throw new Error('请选择内置更新源');
+    if (busy || choosing || disposed || state.phase === 'installed') throw new Error('安装进行中或等待重启');
+    await checking;
+    if (busy || disposed) throw new Error('安装进行中');
+    await saveConfigAuto(deps.home, {update:{mode}});
+    await checkNow();
+    return {ok:true,...state,inProfile};
+  }
+
+  async function diagnose() {
+    if (!allowRemote) throw new Error('源码副本未启用网络检查');
+    const { candidates, errors, timings } = await probeRemoteChannels(fetchImpl, {diagnose:true});
+    const bins = deps.bins || runtimeBins();
+    return {ok:true, inProfile, enabled:state.enabled, runtime:!!(bins && existsSync(bins.node) && existsSync(bins.pnpm)),
+      timings, errors, versions:Object.fromEntries(candidates.map(c => [c.channel,c.version]))};
+  }
+
+  function discard() {
+    if (busy && !disposed) return;
+    clearTimeout(expiry);
+    const old = staged;
+    staged = undefined;
+    if (old) void rm(old.dir,{recursive:true,force:true}).catch(()=>{});
+  }
+
+  async function prepareImport() {
+    if (!inProfile || busy || choosing || disposed || state.phase === 'installed') throw new Error('当前无法导入，请检查安装状态');
+    choosing = true;
+    try {
+      discard();
+      const file = await (deps.choosePackage || choosePackage)();
+      if (!file) return {ok:true,cancelled:true};
+      staged = await stagePackage(file, cacheDir);
+      await readCurrent();
+      if (busy || disposed || !state.current || cmpVer(staged.version,state.current)<=0) {
+        discard();
+        throw new Error('请选择比当前版本更新的 Soulmate 安装包');
+      }
+      expiry = setTimeout(discard,300000);
+      expiry.unref?.();
+      const {token,version,digest} = staged;
+      return {ok:true,token,version,digest};
+    } finally { choosing=false; }
+  }
+
+  async function install(token, method='pnpm') {
+    const dsh = method === 'dsh';
+    if (dsh && !canUseDsh) return {ok:false,error:'请在终端使用 DSH 安装命令'};
     if (state.phase === 'installed') return { ok: true, version: state.current, needRestart: true, channel: state.channel };
-    if (busy) return { ok: false, error: 'busy' };
+    if (busy || choosing || restarting || disposed) return { ok: false, error: 'busy' };
+    if (token !== undefined && (!staged || token !== staged.token)) return {ok:false,error:'安装确认已失效'};
+    const local = token ? staged : null;
     if (!inProfile) return { ok: false, error: 'dev copy: self-install disabled' };
     busy = true;
     state.phase = 'installing';
     state.error = '';
     let step = '检查更新';
     try {
-      await (checking || probe());
+      if (local) {
+        await checking;
+        await verifyStaged(local);
+        await readCurrent();
+        if (!state.current || cmpVer(local.version,state.current)<=0) throw new Error('安装包版本过旧');
+        Object.assign(state,{latest:local.version,channel:'local',tgz:local.target,available:true});
+        downloads=[];
+      } else await (checking || probe());
       if (!state.available) throw new Error(Object.values(state.channelErrors).join(' / ') || '没有可安装的新版本');
       step = '安装';
       const bins = deps.bins || runtimeBins();
-      if (!bins || !existsSync(bins.node) || !existsSync(bins.pnpm)) throw new Error('未找到 DSH 的 Node 或 pnpm 运行环境');
+      if (!dsh && (!bins || !existsSync(bins.node) || !existsSync(bins.pnpm))) throw new Error('未找到 DSH 的 Node 或 pnpm 运行环境');
       let target = state.tgz;
       if (!target || !existsSync(target)) {
         step = '下载更新';
         if (!downloads.length) throw new Error('未找到安装包');
-        const cacheDir = deps.cacheDir || join(homedir(), '.dsh', 'soulmate', 'cache', 'updates');
-        for (const candidate of downloads) {
+        const alternatives = [...downloads];
+        if (state.mode === 'auto' && downloads[0].channel === 'npm') {
+          for (const channel of ['npmmirror','tencent']) {
+            alternatives.push({...downloads[0],channel,url:registries[channel]+'/dsh-plugin-whale-soulmate/-/dsh-plugin-whale-soulmate-'+state.latest+'.tgz'});
+          }
+        }
+        for (const candidate of alternatives) {
           try {
             // A mirror must satisfy the original npm hash as well as its own metadata.
             target = await downloadUpdateTgz(fetchImpl, {
@@ -184,15 +259,21 @@ export function createSelfUpdate(deps) {
             state.channel = candidate.channel;
             break;
           } catch (err) {
-            if (!err.retryDownload || candidate === downloads.at(-1)) throw err;
+            if (!err.retryDownload || candidate === alternatives.at(-1)) throw err;
           }
         }
       }
       step = '安装';
       // Published bundles already contain the built client.
-      const args = [bins.pnpm, 'add', '--ignore-scripts', ...await storeArgs(profileDir), target];
+      const registry = registries[state.channel];
+      const command = dsh ? ['--expose-internals',dshCli,'plugin','--profile','desktop'] : [bins.pnpm];
+      const args = [...command, 'add', '--ignore-scripts', ...await storeArgs(profileDir),
+        ...(registry ? ['--registry',registry] : []), target];
+      // pnpm persists the tarball path. Keep an imported file once installation starts.
+      if (local) { clearTimeout(expiry); staged=undefined; }
       await new Promise((resolve, reject) => {
-        const child = spawnImpl(bins.node, args, { cwd: profileDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 300_000 });
+        const child = spawnImpl(dsh ? execPath : bins.node, args, { cwd: profileDir,
+          ...(dsh ? {env:{...process.env,ELECTRON_RUN_AS_NODE:'1'}} : {}), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 300_000 });
         let output = '';
         const capture = chunk => { output = (output + chunk).slice(-8192); };
         child.stdout?.on('data', capture);
@@ -203,7 +284,7 @@ export function createSelfUpdate(deps) {
           if (code === 0) return resolve();
           // Do not expose raw logs, local paths, or registry credentials.
           const reason = output.match(/\b(?:ERR_PNPM_[A-Z0-9_]+|EPERM|EACCES|EBUSY|ENOSPC|ETIMEDOUT|ECONNRESET)\b/)?.[0];
-          reject(new Error('pnpm add exited ' + (code ?? 1) + (reason ? ' · ' + reason : '')));
+          reject(new Error((dsh ? 'DSH 安装失败 ' : 'pnpm add exited ') + (code ?? 1) + (reason ? ' · ' + reason : '')));
         });
       });
       step = '核对安装结果';
@@ -214,6 +295,7 @@ export function createSelfUpdate(deps) {
         throw new Error('目标版本 ' + state.latest + '，实际版本 ' + (installed?.version || '无法读取'));
       }
     } catch (err) {
+      if (local) { state.available=false; state.tgz=''; state.latest=''; }
       state.phase = 'error';
       state.error = step + '失败：' + (err?.message || err);
       log(state.error);
@@ -236,15 +318,24 @@ export function createSelfUpdate(deps) {
         appendJsonl(deps.home.proactiveLogPath, { at: new Date().toISOString(), kind: 'self-restart', ...rec }).catch(() => {});
       }
     };
-    if (process.platform !== 'win32' || !/DeepSeek Harness/i.test(name)) {
+    if (process.platform !== 'win32' || name.toLowerCase() !== 'deepseek harness.exe') {
       logIt({ ok: false, execPath, reason: 'not-desktop' });
       return { ok: false, error: 'not the desktop app: restart the host manually' };
     }
-    const cmd = `Start-Sleep -Seconds 2; Stop-Process -Name '${name.replace(/\.exe$/i, '')}' -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; Start-Process -FilePath '${execPath}'`;
-    const child = spawnImpl('powershell', ['-NoProfile', '-Command', cmd], { detached: true, stdio: 'ignore', windowsHide: true });
-    if (child && typeof child.unref === 'function') child.unref();
-    logIt({ ok: true, execPath, pid: child && child.pid });
-    return { ok: true };
+    if (busy || choosing || disposed) return {ok:false,error:'请先等待安装结束'};
+    if (restarting) return {ok:true,restarting:true};
+    restarting=true;
+    try {
+      const result=await launchRestart(spawnImpl,execPath,deps.home?.proactiveLogPath);
+      logIt({phase:'ready',...result});
+      const timeout=setTimeout(()=>{ restarting=false; },20000);
+      timeout.unref?.();
+      return {ok:true,restarting:true};
+    } catch {
+      restarting=false;
+      logIt({ok:false,phase:'failed'});
+      return {ok:false,error:'重启助手未就绪，请手动退出并重新打开 DSH'};
+    }
   }
 
   async function begin() {
@@ -259,8 +350,9 @@ export function createSelfUpdate(deps) {
   function dispose() {
     if (disposed) return;
     disposed = true;
+    discard();
     if (timer) { clearInterval(timer); timer = null; }
   }
 
-  return { begin, dispose, install, restart, status: () => ({ ...state, inProfile }), checkNow };
+  return { begin, dispose, install, restart, selectMode, diagnose, prepareImport, discard, status: () => ({ ...state, inProfile }), checkNow };
 }

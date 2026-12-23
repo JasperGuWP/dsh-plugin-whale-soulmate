@@ -26,7 +26,7 @@ const touchLines={
  warm:['再摸一下嘛。','好啦，要脸红了。','牵住啦。','挨着你坐会儿。','接住你啦。'],
  curious:['咦，发现什么了？','在看我的脸？','你也想试试？','这里有机关吗？','下一招呢？']
 }
-function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
+function createPetLife({hit,stage,widget,getPet,screens,act,reduced,say}){
  const speech=require('./pet-speech.mjs').petSpeech({stage,getPet,act,say})
  const box=document.createElement('div'),chip=document.createElement('button'),menu=document.createElement('div')
  box.style.cssText='position:fixed;z-index:2147483646;pointer-events:auto;font:12px/1.5 system-ui;color:#254775'
@@ -36,9 +36,17 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
  box.appendChild(chip);box.appendChild(menu)
  document.body.appendChild(box)
  box.style.display=menu.style.display='none'
- const layer=document.createElement('canvas')
- layer.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3;mask-image:linear-gradient(#000 35%,transparent 55%);display:none'
- stage.appendChild(layer)
+ // Follow with the original media only. A second canvas lags playback and leaves
+ // a duplicate silhouette around transparent hair, eyes and hats.
+ let lean=0,nod=0
+ function follow(point,r){
+   const dx=point?Math.tanh((point.x-r.left-r.width/2)/180):0
+   const dy=point?Math.tanh((point.y-r.top-r.height/3)/180):0
+   lean=point?lean*.6+dx*.6:0
+   nod=point?nod*.6+dy*.32:0
+   stage.style.rotate=Math.abs(lean)>.05?lean.toFixed(2)+'deg':''
+   stage.style.translate=Math.abs(nod)>.05?'0 '+nod.toFixed(2)+'%':''
+ }
  let life={},options={},open=false,until=0,smile='',prev='',seenImage=0,clicks=0,last=0,next=0,focus=null,expire,frameAt=0
  function sticker(text,ms=4500){smile=text;until=Date.now()+ms}
  function gesture(e,kind){
@@ -113,26 +121,11 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
    if(time-frameAt<60)return
    frameAt=time
    const p=getPet()
-   layer.style.display='none'
-   if(!p){box.style.display='none';return}
+   if(!p){follow(null);box.style.display='none';return}
    const r=hit.getBoundingClientRect()
-   if(!r.width){box.style.display='none';return}
+   if(!r.width){follow(null);box.style.display='none';return}
    const still=!speech.frame(p)&&['idle','sit'].includes(p.m.state)&&!p.m.dragging&&!reduced()&&!p.cfg.lowPower
-   if(still&&point&&options.follow!==false){
-     const dx=Math.tanh((point.x-r.left-r.width/2)/180),dy=Math.tanh((point.y-r.top-r.height/3)/180)
-     const src=video()
-     if(src&&(src.videoWidth||src.naturalWidth)&&Math.hypot(dx,dy)>.1){
-       const w=320,h=180
-       if(layer.width!==w){layer.width=w;layer.height=h}
-       const ctx=layer.getContext('2d')
-       ctx.clearRect(0,0,w,h)
-       ctx.drawImage(src,dx*3,dy*2,w,h)
-       ctx.save();ctx.beginPath();ctx.rect(112,65,96,20);ctx.clip()
-       ctx.drawImage(src,dx*4.2,dy*2.6,w,h);ctx.restore()
-       layer.style.display='block'
-       layer.style.transform=src.classList.contains('is-mirror')?'scaleX(-1)':src.style.transform||''
-     }
-   }
+   follow(still&&options.follow!==false?point:null,r)
    if(open)return
    const pace=life.style?.pace??1
    if(!next&&pace)next=time+165000/pace
@@ -151,6 +144,6 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
  }
  function rect(){return box.style.display==='none'?null:box.getBoundingClientRect()}
  function contains(pt){const r=rect();return !!(r&&pt&&pt.x>=r.left&&pt.x<=r.right&&pt.y>=r.top&&pt.y<=r.bottom)}
- return {sync,gesture,frame,rect,contains,destroy(){speech.destroy();close();hit.removeEventListener('contextmenu',context);box.remove();layer.remove()}}
+ return {sync,gesture,frame,rect,contains,destroy(){speech.destroy();close();hit.removeEventListener('contextmenu',context);box.remove();follow(null)}}
 }
 module.exports={createPetLife,installLifeBridge}

@@ -139,3 +139,14 @@ test('badge: unavailable channels are named instead of claiming up to date', asy
   assert.match(texts(Badge({})).join(''), /npm.*GitHub.*暂不可用/);
   assert.doesNotMatch(texts(Badge({})).join(''), /已是最新/);
 });
+
+test('badge: restart gives immediate feedback and releases lock on error',async()=>{
+  let finish;
+  const Badge=await loadBadge({0:{phase:'installed'}},async()=>new Promise(resolve=>{finish=resolve}));
+  const task=btnByText(Badge({}),'重启').props.onClick();
+  assert.equal(btnByText(Badge({}),'正在重启').props.disabled,true);
+  finish({ok:false,error:'重启助手未就绪'});
+  await task;
+  assert.match(texts(Badge({})).join(''),/重启助手未就绪/);
+  assert.equal(btnByText(Badge({}),'重启').props.disabled,false);
+});

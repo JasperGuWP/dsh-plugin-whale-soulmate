@@ -140,7 +140,15 @@ test('self-update: restart only self-restarts the desktop exe host', async () =>
     return;
   }
   const { pkgRoot, conf } = await env();
-  const { impl, calls } = fakeSpawn();
+  const { EventEmitter } = await import('node:events');
+  const { PassThrough } = await import('node:stream');
+  const calls = [];
+  const impl = (exe,args,opts)=>{
+    const child=Object.assign(new EventEmitter(), {exe,args,opts,stdin:new PassThrough(),stdout:new PassThrough(),unref(){}});
+    calls.push(child);
+    queueMicrotask(()=>child.stdout.write('READY 1234\r\n'));
+    return child;
+  };
   const su = createSelfUpdate({
     getConfig: async () => conf, packageRoot: pkgRoot, warn: () => {}, spawnImpl: impl,
     execPath: 'C:/Program Files/DSH/DeepSeek Harness.exe',
@@ -148,10 +156,16 @@ test('self-update: restart only self-restarts the desktop exe host', async () =>
   const r = await su.restart();
   assert.equal(r.ok, true);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].exe, 'powershell');
-  assert.equal(calls[0].opts.detached, true);
-  assert.ok(calls[0].args[2].includes('Stop-Process'));
-  assert.ok(calls[0].args[2].includes('Start-Process'));
+  assert.equal(calls[0].exe, 'powershell.exe');
+  assert.equal(calls[0].opts.env.ELECTRON_RUN_AS_NODE,undefined);
+  assert.equal(String(calls[0].stdin.read()),'GO\n');
+  await su.restart();
+  assert.equal(calls.length,1);
+  assert.match(calls[0].args.at(-1),/ShellExecute/);
+  assert.doesNotMatch(calls[0].opts.env.SOULMATE_RESTART_WORKER,/Stop-Process -Name/);
+  assert.equal(calls[0].opts.detached, false);
+  assert.ok(calls[0].opts.env.SOULMATE_RESTART_WORKER.includes('Stop-Process'));
+  assert.ok(calls[0].opts.env.SOULMATE_RESTART_WORKER.includes('Start-Process'));
   su.dispose();
   const su2 = createSelfUpdate({
     getConfig: async () => conf, packageRoot: pkgRoot, warn: () => {}, spawnImpl: impl,
@@ -236,4 +250,36 @@ test('self-update: exit 0 with old files is not success', async () => {
   assert.match(result.error, /核对安装结果失败/);
   assert.equal(su.status().current, '0.2.119');
   assert.equal(su.status().phase, 'error');
+});
+
+test('local import requires a correct name, newer version, confirmation and unchanged content', async t => {
+  const {execFileSync}=await import('node:child_process');
+  const {rm, readdir}=await import('node:fs/promises');
+  const {base,pkgRoot,conf}=await env();
+  t.after(()=>rm(base,{recursive:true,force:true,maxRetries:4,retryDelay:80}));
+  const file=join(base,'test package.tgz');
+  await mkdir(join(base,'package'));
+  async function pack(name,version){
+    await writeFile(join(base,'package','package.json'),JSON.stringify({name,version}));
+    execFileSync('tar',['-czf',file,'package'],{cwd:base,windowsHide:true});
+  }
+  let runs=0;
+  const su=createSelfUpdate({packageRoot:pkgRoot,cacheDir:base,getConfig:async()=>conf,
+    choosePackage:async()=>file, bins:{node:process.execPath,pnpm:process.execPath},
+    spawnImpl(){runs++;throw Error('unexpected');}});
+  await pack('wrong','0.2.120');
+  await assert.rejects(su.prepareImport(),/损坏/);
+  await pack('dsh-plugin-whale-soulmate','0.2.119');
+  await assert.rejects(su.prepareImport(),/更新/);
+  await pack('dsh-plugin-whale-soulmate','0.2.120');
+  const prepared=await su.prepareImport();
+  assert.equal(prepared.version,'0.2.120');
+  assert.equal(prepared.digest.length,64);
+  assert.equal(prepared.target,undefined);
+  assert.equal((await su.install('bad')).ok,false);
+  assert.ok((await readdir(join(base,'imports'))).includes(prepared.token));
+  await writeFile(join(base,'imports',prepared.token,'soulmate.tgz'),'changed');
+  assert.match((await su.install(prepared.token)).error,/变化/);
+  assert.equal(runs,0);
+  su.dispose();
 });

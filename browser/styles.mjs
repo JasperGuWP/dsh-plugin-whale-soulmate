@@ -40,7 +40,7 @@ const { BILLING_CSS } = require('./styles-billing.mjs')
 .sm-widget-avatar .sm-pet-say{pointer-events:auto}
 .sm-card-avatar{position:relative;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;pointer-events:none}
 /* 16:9 stage: layout authority for video + PNG fallback; only .sm-pet-hit receives pointers. */
-.sm-pet-stage{position:relative;width:320px;height:180px;pointer-events:none;overflow:visible;line-height:0}
+.sm-pet-stage{position:relative;transform-origin:50% 87%;width:320px;height:180px;pointer-events:none;overflow:visible;line-height:0}
 .sm-pet-stage .sm-avatar,.sm-pet-stage .sm-avatar-sprite,.sm-pet-stage-sprite{position:absolute;inset:0;width:100%;height:100%;display:block;object-fit:contain;border-radius:0;background:transparent;box-shadow:none;filter:drop-shadow(0 8px 18px rgba(15,17,21,.22));-webkit-user-drag:none;user-select:none;pointer-events:none}
 /* A/B swap is a HARD CUT: an opacity crossfade overlaps two silhouettes for
    180ms, which reads as jitter / ghosting while tapping or dragging the pet. */
@@ -229,7 +229,7 @@ ${ARCADE_CSS}
 .sm-panel *{box-sizing:border-box}
 .sm-panel-wrap{max-width:840px;margin:0 auto;padding-top:28px;display:flex;flex-direction:column;gap:14px}
 .sm-panel-head{display:flex;gap:16px;align-items:flex-start;padding:4px 2px 10px;position:relative;z-index:1}
-.sm-panel-update{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+${require('./styles-update.mjs').UPDATE_CSS}
 .sm-panel-avatar{width:84px;height:84px;flex:none;border-radius:18px;border:1px solid var(--dsw-alias-border-l2,#e3e5e8);background:var(--dsw-alias-bg-layer-2,#f2f3f5)}
 .sm-panel-title{margin:0;font-size:19px;font-weight:600;line-height:1.35;color:var(--dsw-alias-label-primary,inherit)}
 .sm-panel-sub{margin:3px 0 0;font-size:12.5px;color:var(--dsw-alias-label-secondary,#4e5561)}

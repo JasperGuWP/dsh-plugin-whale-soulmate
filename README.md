@@ -55,7 +55,19 @@
 
 <a id="release-guide"></a>
 
-## v0.2.310 · 从 v0.2.307 升级
+## v0.2.313 · 更新来源、桌面重启与桌宠显示
+
+### 从 v0.2.310 升级
+
+- **更新来源**　在设置页右上角打开「更新选项」。默认优先查询 npm 官方和 GitHub Release，npm 不可用时尝试 npmmirror 和腾讯云。也可选「仅官方」或固定四个来源中的一个。选择会保存在本机，不修改全局 npm 配置。
+- **网络诊断**　一次查看四个来源的版本、响应时间、连接错误，以及插件安装位置是否受支持、更新检测开关和 Node、pnpm 可用性。镜像同步可能有延迟。
+- **安装方式**　可直接在插件内更新，在支持的 Windows 桌面端调用 DSH CLI，或复制命令到终端运行。面板也提供 GitHub Release 下载链接和本地 `.tgz` 导入。确认安装前可查看版本和 SHA-256。
+- **桌面重启**　修复 Windows 上点击「重启」没有反应、退出后未重新打开的问题。重启期间按钮显示进度并防止重复点击。助手未就绪或未确认重启时会提示手动重启。
+- **视线跟随**　修复待机和坐下时帽子、头发和眼睛出现双轮廓的问题。桌宠直接随鼠标轻微转动，停止跟随或开始拖动时恢复原位。蓝色冬装无需重新下载。
+
+旧版检测不到新版本时，请按[快速安装](#快速安装)使用 DSH 命令或 Release 包升级一次。如果旧版的重启按钮没有反应，请先保存工作，再完全退出并重新打开 DSH。
+
+### v0.2.310 · 从 v0.2.307 升级
 
 ### 抖音私信和陪伴
 
@@ -354,6 +366,13 @@
 
 ## 快速安装
 
+**更新选项（v0.2.311 起）**　打开设置页右上角「更新选项」。默认自动查询 npm 官方和 GitHub Release，npm 不可用时尝试 npmmirror 和腾讯云。可选择仅官方或固定单个来源。镜像存在同步延迟，更新源选择只影响本插件，不修改全局 npm 设置。「网络诊断」同时查询四个来源，显示版本、耗时、失败原因和本机运行环境。检测成功不代表安装包一定可以下载。
+
+- **在线更新**　有新版时可直接安装。受支持的 Windows 桌面端还可选择「DSH CLI 安装」，通过 DSH 为 desktop 配置安装同一个已校验的包。也可以展开「手动使用 DSH 命令」，复制到终端运行。
+- **本地导入**　从 [GitHub Release](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) 下载插件的 `.tgz`，点击「导入 .tgz」并在本机选择文件。仅接受比当前版本更新的正式版，最大 64 MB。核对版本和可信发布页的 SHA-256，5 分钟内确认安装。导入不会自动验证发布者身份。缺少依赖时仍可能需要联网，安装完成后重启 DSH。
+
+安装完成后，先保存正在进行的工作，再点击「重启」。支持的 Windows 桌面端也可在「更新选项」中单独点击「重启 DSH」。
+
 推荐从 npm 安装或升级。也可以在设置页点击「检查更新」。手动安装时，压缩包对应下载的版本，Git 源对应指定的提交。
 
 ```bash
@@ -365,7 +384,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 ```bash
 # 方式二：从 GitHub Release 下载 tarball 安装（离线 / 指定渠道时用）
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.310.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.313.tgz
 ```
 
 ```bash
@@ -386,8 +405,8 @@ dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93
 
 ```bash
 npm pack
-# 使用上一步输出的文件名，以下以 v0.2.310 为例
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.310.tgz
+# 使用上一步输出的文件名，以下以 v0.2.313 为例
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.313.tgz
 dsh --patch ./cordis.patch.yml
 ```
 
@@ -504,7 +523,14 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 
 ![Intent autonomy and experience panel](docs/showcase/intent-experience.png)
 
-### What's new in v0.2.310
+### What's new in v0.2.313
+
+- **Update sources and diagnostics** — Select **更新选项** in settings. Automatic mode checks npm and GitHub Releases first and tries npmmirror and Tencent Cloud if npm is unavailable. You can restrict checks to official sources or pin one of the four sources. This preference applies only to Soulmate. **网络诊断** shows each source’s version, latency and errors, plus the local installation and runtime status.
+- **Installation** — Use the built-in updater, run DSH CLI directly on supported Windows desktops, copy the installation command, or download a Release tarball and import it locally.
+- **Restart** — Fixed two Windows issues where the restart button did nothing or DSH closed without reopening. The button now shows progress, blocks repeated clicks and reports when a restart cannot be confirmed.
+- **Pet rendering** — Idle and seated pets turn gently toward the pointer without drawing a second head over the animation. This fixes double outlines around the hat, hair and eyes. Existing Blue Winter packs work without another download.
+
+### Highlights from v0.2.310
 
 - **Douyin DMs** keep receiving and syncing identifiable text during quiet hours and after the daily sending limit. Reconnection uses a saved position to recover visible messages without replying to old ones. A request to stop video sharing stays in effect for that contact until they explicitly opt back in.
 - **Outreach controls** stop scheduled link sharing when automatic browsing and proactive chat are both off. Turning off automatic browsing also stops a running scheduled round. Reply generation retries after roughly 30 and 60 seconds while listening continues. An uncertain delivery is never retried automatically.
@@ -695,6 +721,12 @@ Transparent video sprites: flick-throw with gravity bounces and a landing squash
 
 ### Install
 
+Open **更新选项 → 更新来源** to change sources. Mirrors can lag behind an official release. A successful diagnostic checks version metadata only. Under **安装方式**, choose the built-in installer or DSH CLI where available. Expand **手动使用 DSH 命令** for a copyable terminal command.
+
+For local import, download the plugin’s `.tgz` asset from [GitHub Releases](https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest) and select **导入 .tgz**. Choose a newer stable Soulmate package up to 64 MB. Compare the SHA-256 with a trusted release and confirm within five minutes. Import does not authenticate the publisher. Missing dependencies may still require network access.
+
+Save your work before restarting. If an older updater cannot detect this release or restart the desktop, install manually and fully exit and reopen DSH once.
+
 Use npm to install or update to the latest release. A tarball installs the version you downloaded. A Git install uses the commit you specify.
 
 ```bash
@@ -703,7 +735,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 
 # 2) from the latest GitHub Release tarball
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.310.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.313.tgz
 
 # 3) pin a Git commit and allow this package to run prepare in the profile’s allowBuilds
 dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b

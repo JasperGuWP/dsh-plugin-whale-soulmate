@@ -243,7 +243,7 @@ const { createPetBubble } = require('./pet-bubble.mjs')
       // 光标位置:宠物自己走/飞到静止光标底下时,靠它每帧重采 alpha,穿透判定不滞后
       let lastPointer = null
       const extras=require('./pet-life.mjs').createPetLife({say:showPetSay,hit:hitEl,stage:stageEl,widget,screens:petWindowScreens,getPet:()=>pet,
-        act:name=>{if(pet)petEnter(pet.m,name,performance.now())},video:()=>petLayer?.frontVideo()||spriteImg,reduced:reducedMotion})
+        act:name=>{if(pet)petEnter(pet.m,name,performance.now())},reduced:reducedMotion})
       if(!petWindowBridge)hitEl.addEventListener('pointermove',e=>{lastPointer={x:e.clientX,y:e.clientY}})
       if (petWindowBridge) {
         window.addEventListener('pointermove', (e) => { lastPointer = { x: e.clientX, y: e.clientY } }, { passive: true })

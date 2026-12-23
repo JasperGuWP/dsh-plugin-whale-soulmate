@@ -38,10 +38,11 @@ const ALLOW_UNSTYLED = new Set([
 ]);
 
 async function collect() {
-  // The stylesheet is split across styles.mjs and its injected billing and Douyin modules.
-  const css = (await readFile(path.join(BROWSER, 'styles.mjs'), 'utf8'))
-    + (await readFile(path.join(BROWSER, 'styles-billing.mjs'), 'utf8'))
-    + (await readFile(path.join(BROWSER, 'styles-douyin.mjs'), 'utf8'));
+  // Check only modules actually included in the browser stylesheet.
+  const main = await readFile(path.join(BROWSER, 'styles.mjs'), 'utf8');
+  const dependencies = [...main.matchAll(/require\('\.\/(styles-[\w-]+\.mjs)'\)/g)];
+  const css = [main, ...await Promise.all(dependencies.map(([,name]) =>
+    readFile(path.join(BROWSER, name), 'utf8')))].join('\n');
   const defined = new Set();
   for (const m of css.matchAll(/\.(sm-[a-z0-9-]+)/g)) defined.add(m[1]);
 

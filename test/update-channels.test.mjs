@@ -241,3 +241,44 @@ test('self-update: switch to same-version GitHub after npm HTTP failure and enfo
     else assert.match(result.error, /integrity/);
   }
 });
+
+test('automatic detection only uses domestic mirrors after npm failure, diagnosis checks all', async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(url);
+    if (url.includes('registry.npmjs.org')) throw Object.assign(new Error('hidden'), {cause:{code:'ENOTFOUND'}});
+    if (url.includes('api.github.com')) return jsonRes([], 403);
+    return jsonRes(NPM_DOC);
+  };
+  const auto = await probeRemoteChannels(fetchImpl,{mode:'auto'});
+  assert.deepEqual(auto.candidates.map(x=>x.channel), ['npmmirror','tencent']);
+  assert.match(auto.candidates[0].url, /registry.npmmirror.com/);
+  assert.match(auto.candidates[1].url, /cloud.tencent.com\/npm\//);
+  assert.match(auto.errors.npm,/DNS/);
+  assert.equal(auto.errors.github,'HTTP 403');
+  calls.length=0;
+  await probeRemoteChannels(fetchImpl,{mode:'official'});
+  assert.equal(calls.length,2);
+  calls.length=0;
+  await probeRemoteChannels(fetchImpl,{mode:'tencent'});
+  assert.equal(calls.length,1);
+  assert.match(calls[0],/cloud.tencent.com/);
+  const report = await probeRemoteChannels(fetchImpl,{diagnose:true});
+  assert.equal(Object.keys(report.timings).length,4);
+  await assert.rejects(probeRemoteChannels(fetchImpl,{mode:'https://invalid.example'}));
+});
+
+test('source selection persists and does not change other settings', async () => {
+  const {base,pkgRoot}=await env();
+  const {resolveSoulmateHome,loadConfig,saveConfigAuto}=await import('../packages/soulmate-core/state.mjs');
+  const home=resolveSoulmateHome(base);
+  await saveConfigAuto(home,{update:{intervalSec:450}});
+  const su=createSelfUpdate({packageRoot:pkgRoot,home,getConfig:()=>loadConfig(home),fetchImpl:async()=>jsonRes(NPM_DOC)});
+  const result=await su.selectMode('npmmirror');
+  assert.equal(result.channel,'npmmirror');
+  const {update}=await loadConfig(home);
+  assert.equal(update.mode,'npmmirror');
+  assert.equal(update.intervalSec,450);
+  await assert.rejects(su.selectMode('custom'));
+  su.dispose();
+});

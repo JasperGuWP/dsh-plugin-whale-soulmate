@@ -12,7 +12,13 @@ import { cmpVer } from './self-update.mjs';
 
 export const NPM_REGISTRY_URL = 'https://registry.npmjs.org/dsh-plugin-whale-soulmate';
 export const GH_RELEASES_URL = 'https://api.github.com/repos/JasperGuWP/dsh-plugin-whale-soulmate/releases?per_page=10';
-const PROBE_TIMEOUT_MS = 15_000;
+export const registries = Object.freeze({
+  npm: 'https://registry.npmjs.org',
+  npmmirror: 'https://registry.npmmirror.com',
+  tencent: 'https://mirrors.cloud.tencent.com/npm',
+});
+export const modes = ['auto', 'official', ...Object.keys(registries), 'github'];
+const PROBE_TIMEOUT_MS = 8000;
 const DOWNLOAD_TIMEOUT_MS = 300_000;
 const MAX_TGZ_BYTES = 64 * 1024 * 1024;
 
@@ -69,20 +75,47 @@ export async function probeGithub(fetchImpl, { releasesUrl = GH_RELEASES_URL } =
  * Probe every enabled remote channel; one failure never sinks the others.
  * Returns { candidates: [...ok results], errors: { channel: message } }.
  */
-export async function probeRemoteChannels(fetchImpl, { npm = true, github = true } = {}) {
-  const candidates = [];
-  const errors = {};
-  const jobs = [];
-  if (npm) jobs.push(['npm', () => probeNpm(fetchImpl)]);
-  if (github) jobs.push(['github', () => probeGithub(fetchImpl)]);
-  const results = await Promise.all(jobs.map(async ([name, fn]) => {
-    try { return [name, await fn()]; } catch (err) { return [name, { ok: false, error: `${name}: ${err?.message || err}` }]; }
-  }));
-  for (const [name, r] of results) {
-    if (r.ok && r.url) candidates.push(r);
-    else errors[name] = r.error || 'probe failed';
+function diagnosticError(err) {
+  const code = err?.cause?.code || err?.code || '';
+  if (err?.name === 'TimeoutError' || /TIMEOUT|ETIMEDOUT/.test(code)) return '连接超时，请检查网络或代理';
+  if (/ENOTFOUND|EAI_AGAIN/.test(code)) return '域名解析失败，请检查 DNS';
+  if (/CERT|TLS|SSL/.test(code)) return '证书验证失败，请检查代理和系统时间';
+  if (/ECONNREFUSED|ECONNRESET/.test(code)) return '连接被拒绝或中断';
+  if (/^HTTP \d+$/.test(err?.message)) return err.message;
+  if (err?.message === 'ECONNREFUSED') return 'ECONNREFUSED · 连接被拒绝';
+  if (err?.message === 'offline') return 'offline';
+  return '连接或响应异常，请检查网络与代理';
+}
+
+export async function probeRemoteChannels(fetchImpl, { npm = true, github = true, mode = 'official', diagnose = false } = {}) {
+  if (!modes.includes(mode)) throw new Error('请选择内置更新源');
+  const errors = {}, timings = {}, candidates = [];
+  async function run(names) {
+    const results = await Promise.all(names.map(async channel => {
+      const started = Date.now();
+      try {
+        const info = channel === 'github' ? await probeGithub(fetchImpl)
+          : await probeNpm(fetchImpl, {registryUrl: registries[channel] + '/dsh-plugin-whale-soulmate'});
+        if (!info.ok || !info.url) { errors[channel] = '暂无有效版本'; return; }
+        if (channel !== 'github') {
+          if (!info.integrity?.startsWith('sha512-')) { errors[channel] = '缺少完整性校验'; return; }
+          if (channel !== 'npm') {
+            info.url = registries[channel] + '/dsh-plugin-whale-soulmate/-/dsh-plugin-whale-soulmate-' + info.version + '.tgz';
+          }
+        }
+        return { ...info, channel };
+      } catch (err) { errors[channel] = diagnosticError(err); }
+      finally { timings[channel] = Date.now() - started; }
+    }));
+    candidates.push(...results.filter(Boolean));
   }
-  return { candidates, errors };
+  const mirrors = ['npmmirror', 'tencent'];
+  if (diagnose) await run(['npm', 'github', ...mirrors]);
+  else if (mode === 'auto' || mode === 'official') {
+    await run([...(npm ? ['npm'] : []), ...(github ? ['github'] : [])]);
+    if (npm && mode === 'auto' && errors.npm) await run(mirrors);
+  } else await run([mode]);
+  return { candidates, errors, timings };
 }
 
 /** sha512 SRI (`sha512-<base64>`) check for npm tarballs. Empty integrity = skip. */
@@ -116,7 +149,7 @@ export async function downloadUpdateTgz(fetchImpl, candidate, cacheDir) {
   }
   if (!bytes.length) throw new Error('update download empty');
   if (bytes.length > MAX_TGZ_BYTES) throw new Error('update tarball too large');
-  if (candidate.channel === 'npm' && !candidate.integrity) throw new Error('缺少 npm 完整性校验信息');
+  if (candidate.channel !== 'github' && !candidate.integrity) throw new Error('缺少 npm 完整性校验信息');
   if (candidate.digest && candidate.digest !== 'sha256:' + createHash('sha256').update(bytes).digest('hex')) {
     throw new Error('GitHub SHA256 校验失败');
   }

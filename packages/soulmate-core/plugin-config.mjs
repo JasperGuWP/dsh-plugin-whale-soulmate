@@ -65,7 +65,7 @@ export const CONFIG_PATCH_KEYS = {
     windowEnabled: 'boolean', windowElectronPath: 'string',
     ambientWalk: 'boolean', ambientWalkAfterSec: 'number', ambientWalkChance: 'number',
   },
-  update: { enabled: 'boolean', sourceDir: 'string', intervalSec: 'number' },
+  update: { enabled: 'boolean', sourceDir: 'string', intervalSec: 'number', mode: 'string', checkNpm: 'boolean', checkGithub: 'boolean' },
   proactive: {
     enabled: 'boolean',
     tzOffsetMinutes: 'number',

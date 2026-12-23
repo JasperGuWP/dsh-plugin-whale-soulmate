@@ -2,7 +2,20 @@
 import { jsonOut } from '../http-plumbing.mjs';
 
 export function updateRoutes({ selfUpdate }) {
+  const action = (path, run) => ({
+    method:'POST', paths:['/dsh-soulmate/api/'+path],
+    handler:async ({body={},req}={})=>{
+      if (req?.headers?.['sec-fetch-site']==='cross-site') return jsonOut(403,{ok:false,error:'拒绝跨站请求'});
+      try { return jsonOut(200, await run(body)); }
+      catch (err) { return jsonOut(200,{ok:false,error:/^[一-龥]/.test(err.message)?err.message:'操作失败，请检查本机环境'}); }
+    },
+  });
   return [
+    action('update-source', b=>selfUpdate.selectMode(b.mode)),
+    action('update-diagnose', ()=>selfUpdate.diagnose()),
+    action('update-import', ()=>selfUpdate.prepareImport()),
+    action('update-confirm', b=>selfUpdate.install(b.token || null,b.method)),
+    action('update-cancel', ()=>{ selfUpdate.discard(); return {ok:true}; }),
     {
       method: 'GET',
       paths: ['/dsh-soulmate/api/update-status'],
@@ -24,7 +37,7 @@ export function updateRoutes({ selfUpdate }) {
     {
       method: 'POST',
       paths: ['/dsh-soulmate/api/self-update'],
-      handler: async () => jsonOut(200, await selfUpdate.install()),
+      handler: async ({body}={}) => jsonOut(200, await selfUpdate.install(undefined,body?.method)),
     },
     {
       method: 'POST',
