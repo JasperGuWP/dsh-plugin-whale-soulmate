@@ -176,7 +176,14 @@ export async function composeImProactiveContext(home, {
     dm = render(dmRows, false);
   }
   const material = await composeImTopicMaterial(home, { nowMs, tzOffsetMinutes }).catch(() => '');
-  return { recent, dm, memory: str(memory), material, lastActivity };
+  const ownLines=target.groupId?[]:targetRows.filter(r=>r.role==='user');
+  const lastInbound=ownLines[0];
+  const pending=targetRows.findIndex(r=>r.role==='user');
+  return { recent, dm, memory: str(memory), material, lastActivity,
+    peerLines:ownLines.slice().reverse().map(r=>r.text),
+    lastInboundAt:Date.parse(lastInbound?.at)||0,
+    unanswered:target.groupId?0:(pending<0?targetRows.length:pending),
+    lastBot:targetRows.find(r=>r.role==='bot')?.text||'' };
 }
 
 /**

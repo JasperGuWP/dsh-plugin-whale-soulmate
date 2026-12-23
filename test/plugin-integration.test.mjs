@@ -60,8 +60,8 @@ function createMockCtx(dir, { webServerKind = 'registerRoute' } = {}) {
       for (const [dep, spec] of entries) {
         if (dep === 'webServer') continue;
         // Cordis array-inject *waits* for the service instead of throwing; a host
-        // without `llm` or `attachments` simply never runs the child. The mock models that as a no-op.
-        if (['llm', 'attachments'].includes(dep) && mockCtx.get(dep) === undefined && mockCtx[dep] === undefined) {
+        // without model, attachment or transcript services simply never runs the child. The mock models that as a no-op.
+        if (['llm', 'attachments', 'workspaceRegistry', 'sessionController', 'sessions'].includes(dep) && mockCtx.get(dep) === undefined && mockCtx[dep] === undefined) {
           return () => {};
         }
         if (spec && spec.required === false) continue;

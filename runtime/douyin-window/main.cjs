@@ -17,8 +17,29 @@ function shutdown(){
  clearTimeout(interval);round=0;until=0
  app.quit()
 }
+const {probe,recover}=require('./navigation.cjs')
+let planId=0
+const plans=new Map()
+async function choose(request,capture){
+ const ask=data=>new Promise(resolve=>{
+   const key=++planId
+   const timer=setTimeout(()=>finish('local'),6500)
+   function finish(value){clearTimeout(timer);plans.delete(key);resolve(value)}
+   plans.set(key,finish)
+   send({event:'plan',key,request:data})
+ })
+ const first=await ask(request)
+ if(first!=='capture')return first
+ const image=await capture()
+ return image?ask({...request,image}):'stop'
+}
+async function readPage(view){
+ if(!view||view.isDestroyed())return {issue:'请先打开抖音窗口'}
+ const state=await probe(view)
+ return {page:state.page,playing:state.playing,blocked:state.blocked,following:state.following,inbox:state.inbox,sharePanel:state.sharePanel}
+}
 const status=message=>send({event:'status',message,until})
-const mail=require('./mail.cjs').createMail(()=>win,m=>send({event:'mail',...m}))
+const mail=require('./mail.cjs').createMail(()=>win,m=>send({event:'mail',...m}),(view,config)=>require('./identity.cjs').lookup(view,config,choose))
 function stop(message){
  clearTimeout(interval);until=0
  if(round){round=0;mail.cancel()}
@@ -86,7 +107,7 @@ async function prepareWindow(win){
  win.show();win.focus()
  async function ready(){
    let clicked=false
-   for(let i=0;i<55;i++){
+   for(let i=0;i<24;i++){
      if(location.origin!=='https://www.douyin.com')return false
      if(!clicked&&location.pathname.startsWith('/jingxuan')){
        const tab=Array.from(document.querySelectorAll('a')).find(a=>a.origin===location.origin&&a.pathname==='/'&&a.getClientRects().length&&a.innerText.trim()==='推荐')
@@ -98,7 +119,9 @@ async function prepareWindow(win){
    }
    return false
  }
- return win.webContents.executeJavaScriptInIsolatedWorld(1002,[{code:'('+ready.toString()+')()'}])
+ const ok=await win.webContents.executeJavaScriptInIsolatedWorld(1002,[{code:'('+ready.toString()+')()'}]).catch(()=>false)
+ if(ok&&(await probe(win)).playing)return true
+ return !!(await recover(win,'feed',choose)).ok
 }
 async function next(seconds,retry=0){
  const single=round>0
@@ -134,6 +157,7 @@ async function next(seconds,retry=0){
  }
 }
 async function command({action,url,highlight,seconds,prefs,nonce,target,text,expected,strategy,videoId}){
+ if(action==='inspectPage')return readPage(feed&&!feed.isDestroyed()?feed:win)
  if(action==='unwatch'){
    if(valid())await win.webContents.executeJavaScriptInIsolatedWorld(1002,[{code:'globalThis.soulmateCancelWatch?.()'}])
    return {}
@@ -154,16 +178,17 @@ async function command({action,url,highlight,seconds,prefs,nonce,target,text,exp
      view.webContents.on('before-input-event',(_,key)=>{if(key.key==='Escape')view.close()})
      view.once('closed',()=>{if(feed===view)feed=null})
    }
-   return {ready:await prepareWindow(feed)}
+   const ready=await prepareWindow(feed)
+   return {ready}
  }
- if(['feedItem','feedNext','feedCheck','feedCommit'].includes(action)){
+ if(['feedSubtitle','feedSample','feedItem','feedPause','feedResume','feedReplay','feedNext','feedCheck','feedCommit'].includes(action)){
    if(!valid()||!feed||feed.isDestroyed()||feed.isMinimized())throw Error()
    let person
    if(action==='feedCheck'||action==='feedCommit'){
      const identity=await require('./conversation.cjs').conversation(win,'avatar',{target})
      person={name:target.name,avatar:identity.avatar}
    }
-   return require('./native.cjs').run(feed,action,person,videoId)
+   return require('./native.cjs').run(feed,action,person,videoId,choose)
  }
  if(action==='round'){
    stop('准备本轮冲浪')
@@ -184,8 +209,11 @@ async function command({action,url,highlight,seconds,prefs,nonce,target,text,exp
  if(action==='openPeer'){
    if(until||!target||!require('../../packages/soulmate-douyin/mail.cjs').recipient([target],''))throw Error()
    win.show();win.focus()
-   await win.loadURL(target.url)
-   return require('./conversation.cjs').openPeer(win,target)
+   if(win.webContents.getURL().split(/[?#]/)[0]!==target.url)await win.loadURL(target.url)
+   const api=require('./conversation.cjs')
+   const first=await api.openPeer(win,target)
+   if(!first.verified&&first.choices?.includes('header')&&(await recover(win,'messages',choose)).ok)return api.openPeer(win,target,'search')
+   return first
  }
  if(action==='primary'){
    if(until)throw Error()
@@ -206,7 +234,9 @@ async function command({action,url,highlight,seconds,prefs,nonce,target,text,exp
    win.show();win.focus()
    if(!valid()||!win.webContents.getURL().startsWith(site))await win.loadURL(site)
    const result=await require('./conversation.cjs').openPeer(win)
-   return {hint:result?.opened?'已打开抖音消息列表':result?.issue||'请检查抖音登录状态'}
+   if(result?.opened)return {hint:'已打开抖音消息列表'}
+   const alt=await recover(win,'messages',choose)
+   return alt.ok?{hint:'已通过备用入口打开消息列表'}:{ok:false,error:alt.issue}
 
  }
  if(action==='navigate'&&allowed(url)){
@@ -255,7 +285,10 @@ app.whenReady().then(()=>{
  win.setMenu(Menu.buildFromTemplate([{label:'推荐',click:()=>void win.loadURL(site).catch(()=>{})},
    {label:'定时浏览',submenu:[30,60,120].map(seconds=>({label:seconds+' 秒 / 条',click:()=>command({action:'start',seconds}).catch(()=>stop('请先打开抖音'))}))},
    {label:'停止浏览',click:()=>stop('已停止')},{label:'刷新',click:()=>wc.reload()}]))
- process.on('message',req=>command(req).then(data=>send({id:req.id,data})).catch(()=>send({id:req.id,error:true})))
+ process.on('message',req=>{
+   if(req.planKey){plans.get(req.planKey)?.(req.answer);return}
+   command(req).then(data=>send({id:req.id,data})).catch(()=>send({id:req.id,error:true}))
+ })
  send({event:'ready'})
 })
 process.once('disconnect',shutdown)

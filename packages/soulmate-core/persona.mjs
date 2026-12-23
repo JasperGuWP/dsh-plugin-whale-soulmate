@@ -12,6 +12,7 @@ import {
   saveConfigAuto,
 } from './state.mjs';
 import { appendCandidate, applyUserTraitPatch, ensurePersonaFiles, loadInvariants } from './layers/persona-layer.mjs';
+import { disposition, withFeeling } from './companionship.mjs';
 import { HARNESS_BLOCK, SPEAKING_RULES, VOICE_REMINDER, WORLD_BLOCK, voiceCardPrompt } from './persona-voice-card.mjs';
 import { blendTowardsPreset } from './layers/continuity-guard.mjs';
 import {
@@ -448,7 +449,7 @@ export async function loadSoulmateState(home, nowMs = Date.now()) {
     }
   }
   if (dirty) await atomicWriteJson(home.statePath, state);
-  return state;
+  return withFeeling(home,state,nowMs);
 }
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -526,7 +527,7 @@ export async function applyInteraction(home, action, nowMs = Date.now(), payload
   if (Object.keys(patch).length > 0) await saveConfigAuto(home, { persona: patch });
 
   // bondCrossing is ephemeral (not persisted); callers may record a milestone.
-  return crossing ? { ...state, bondCrossing: crossing } : state;
+  return withFeeling(home,crossing ? { ...state, bondCrossing: crossing } : state,nowMs);
 }
 
 // ---------------------------------------------------------------------------
@@ -1061,6 +1062,7 @@ export function buildPersonaSystemPrompt(config, state, options = {}) {
     }
   }
   // Executable voice: habits and say/never-say pairs. Adjectives do not produce tone.
+  lines.push(disposition(traits,state).cue+'。结合对方现在的情绪说话。记得的事只在相关时自然提起一个细节，记不准就直说。对方在忙时懂得收尾。');
   lines.push('', voiceCardPrompt({ ...persona, preset: presetKey }, traits));
   if (persona.customBody?.trim()) {
     lines.push('', '### 用户自定义人设补充（优先级高于预设）', persona.customBody.trim());
@@ -1166,7 +1168,7 @@ export function buildDriftAnchor(config, state, options = {}) {
   lines.push(`## 人设重锚 #${bucket}（只校准语气，不改任务）`);
   lines.push(`你还是「${displayName}」，自称「${selfRef}」，称对方「${callUser}」。旁白称「${pronoun.third}」。别滑回中性助手腔，别用客服套话。`);
   lines.push('对用户开口用中文；不要用英文自言自语或数「第N回」。');
-  lines.push(VOICE_REMINDER);
+  lines.push(VOICE_REMINDER, disposition(traits,state).cue);
 
   if (traitScheme === 'mbti') {
     lines.push(mbtiDriftLine(persona.mbti));

@@ -9,7 +9,8 @@
 
 import { join } from 'node:path';
 import { appendJsonl, loadConfig, readJsonlTail } from '../state.mjs';
-import { loadSoulmateState } from '../persona.mjs';
+import { rapport } from '../companionship.mjs';
+import { getDisplayName, loadSoulmateState } from '../persona.mjs';
 import { personaVoiceBrief } from '../persona-voice.mjs';
 import { composePresenceDigest } from '../memory-engine.mjs';
 import { inRanges, localClock } from '../proactive.mjs';
@@ -87,7 +88,7 @@ export function evaluateImProactiveGate({ nowMs = Date.now(), tzOffsetMinutes = 
 
 /** The message brief: her intent angle + persona + real conversation context; the IM line is hers to write. */
 export function composeImProactivePrompt({ target, angle, voice, context = {}, persona = {}, maxChars = 120, clock = '' } = {}) {
-  const displayName = str(persona.name).trim() || 'soulmate';
+  const displayName = getDisplayName(persona);
   const callUser = str(persona.callUser).trim() || '你';
   const selfRef = str(persona.selfRef).trim() || '我';
   const isGroup = Boolean(target?.groupId);
@@ -99,6 +100,7 @@ export function composeImProactivePrompt({ target, angle, voice, context = {}, p
   const freshness = context.lastActivity ? `他最后一次开口在 ${context.lastActivity}` : '这个会话里他还没开过口';
   return [
     `你是${displayName}（自称「${selfRef}」），想主动给${callUser}发一条${str(target?.platform)}消息（${where}）。现在是 ${clock}。`,
+    context.peerLines?.length?rapport(context.peerLines).instruction:'',
     voice ? `【你的性格】${voice}` : '',
     recent ? `【会话近况】（${freshness}）\n${recent}` : `【会话近况】${freshness}。`,
     dm ? `【你和他的私聊近况】（只有你俩可见；群里发言可以据此关心他，但不得复述私聊原话）\n${dm}` : '',
@@ -180,12 +182,18 @@ export function createImProactiveRuntime({ home, warn, pushEvent, usage, cfg, of
     } catch (err) {
       warn('im proactive context failed', err);
     }
+    if(!target.groupId && context.lastInboundAt && at-context.lastInboundAt<4*3600000 && rapport(context.peerLines).pause)
+      return {ok:true,ran:false,reason:'peer-busy'};
+    if(context.unanswered>=2&&journal.some(r=>r.ok&&r.platform===target.platform&&r.to===target.to&&!r.groupId&&Date.parse(r.at)>Math.max(context.lastInboundAt,at-86400000)))
+      return {ok:true,ran:false,reason:'awaiting-response'};
+    const ownerKey=({weixin:'imOwnerWeixin',qq:'imOwnerQq',feishu:'imOwnerFeishu',dingtalk:'imOwnerDingtalk'})[target.platform]
+    const owner=!target.groupId&&ownerKey&&str(ext[ownerKey]).trim()===target.to
     const prompt = composeImProactivePrompt({
       target,
-      angle,
+      angle:owner?angle:'',
       voice,
-      context,
-      persona: conf.persona ?? {},
+      context:owner?context:{...context,dm:'',memory:''},
+      persona:owner?conf.persona:{...conf.persona,callUser:'你'},
       maxChars,
       clock: gate.clock,
     });
@@ -213,6 +221,7 @@ export function createImProactiveRuntime({ home, warn, pushEvent, usage, cfg, of
       parsed = { ok: false, reason: errMsg(err) };
     }
 
+    if(parsed.ok && context.lastBot && parsed.text.trim()===context.lastBot.trim())parsed={ok:false,reason:'repeat'};
     const row = {
       at: new Date(at).toISOString(),
       dateKey: gate.dateKey,

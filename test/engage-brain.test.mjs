@@ -183,7 +183,7 @@ test('im runtime: open group window wins; closed windows use active push; legacy
     const usage = {
       meteredCall: async ({ call }) => ({ ok: true, out: await call() }),
       listHostModels: async () => [{ id: 'm1' }],
-      oneShotLlm: async () => { authored += 1; return { text: '群里冒个泡' }; },
+      oneShotLlm: async () => { authored += 1; return { text: authored===1?'群里冒个泡':authored<=3?'刚才那个镜头真漂亮':'我还挺喜欢那首配乐的' }; },
     };
     const mk = (open) => createImProactiveRuntime({
       home, warn: () => {}, pushEvent: () => 0, usage, cfg: {},
@@ -210,7 +210,10 @@ test('im runtime: open group window wins; closed windows use active push; legacy
     assert.equal(sent.length, 2);
     // Legacy mode + wakeup enabled: the closed-window DM is still reachable.
     await saveConfigAuto(home, { extensions: { imProactiveWakeup: true } });
-    const r4 = await mk([]).runImProactiveIfDue({ at: AT + 200 * 60_000 });
+    const duplicate = await mk([]).runImProactiveIfDue({ at: AT + 200 * 60_000 });
+    assert.equal(duplicate.reason, 'repeat');
+    assert.equal(sent.length, 2);
+    const r4 = await mk([]).runImProactiveIfDue({ at: AT + 210 * 60_000 });
     assert.equal(r4.sent, true, JSON.stringify(r4));
     assert.equal(sent[sent.length - 1].target.to, 'OWNER1');
     assert.equal(sent[sent.length - 1].target.groupId, '');

@@ -6,7 +6,7 @@
 
 import { join } from 'node:path';
 import { appendJsonl, loadConfig, readJsonlTail, saveConfigAuto } from '../state.mjs';
-import { getNotebookTitles, loadSoulmateState } from '../persona.mjs';
+import { getEffectiveTraits, getNotebookTitles, loadSoulmateState } from '../persona.mjs';
 import { personaVoiceBrief } from '../persona-voice.mjs';
 import { composePresenceDigest, listTrustItems, recordEpisode } from '../memory-engine.mjs';
 import { deliverNudge, localClock, promisePatrolTargets } from '../proactive.mjs';
@@ -26,7 +26,7 @@ import {
 
 const LEDGER_TAIL = 240;
 
-export function createIntentRuntime({ home, warn, pushEvent, usage, chatHome, experienceBlock }) {
+export function createIntentRuntime({ home, warn, pushEvent, usage, chatHome, experienceBlock, loadExperience }) {
   const { meteredCall, listHostModels, oneShotLlm, kindBudget } = usage;
   const { hostDeliverer } = chatHome;
   const ledgerPath = join(home.rootDir, 'logs', 'intent-events.jsonl');
@@ -148,12 +148,15 @@ export function createIntentRuntime({ home, warn, pushEvent, usage, chatHome, ex
 
     // 2. Cheap gate.
     const decisions = await readDecisions();
+    const lessons=cfg.experienceEnabled!==false&&loadExperience?(await loadExperience()).notes:[];
     const gate = evaluateIntentGate({
+      lessons,
       nowMs: at,
       tzOffsetMinutes: tz,
       config: cfg,
       state,
       events: rows,
+      traits: getEffectiveTraits(conf.persona),
       decisions,
     });
     if (!gate.consider) {
@@ -173,7 +176,7 @@ export function createIntentRuntime({ home, warn, pushEvent, usage, chatHome, ex
       voice = personaVoiceBrief(conf.persona, state);
       const digest = await composePresenceDigest(home, { maxChars: 500, gender: conf.persona?.gender ?? null });
       memory = digest.ok ? str(digest.text) : '';
-      if (typeof experienceBlock === 'function') experience = await experienceBlock().catch(() => '');
+      if (cfg.experienceEnabled!==false && typeof experienceBlock === 'function') experience = await experienceBlock().catch(() => '');
     } catch (err) {
       warn('intent: voice/memory brief failed', err);
     }

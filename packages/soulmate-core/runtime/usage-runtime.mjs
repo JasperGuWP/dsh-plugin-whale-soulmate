@@ -24,7 +24,7 @@ import { isPriceEntry, resolvePrice } from '../billing.mjs';
 import { createBillingRuntime } from './billing-runtime.mjs';
 import { errMsg, str } from '../small-utils.mjs';
 
-export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionController, getLlm, getAttachments, desktopSelection, getProfileContext, ctx }) {
+export function createUsageRuntime({ companionActive, home, cfg, warn, pushEvent, sessionController, getLlm, getAttachments, desktopSelection, getProfileContext, ctx }) {
   const sync = createOfficialSync({ home, cfg, warn });
   const loadUsageConfig = async () => {
     await sync.ready;
@@ -113,7 +113,7 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
    * selection. If no price rule matches, the row is still written — with `priced: false`,
    * never with a fabricated ¥0.
    */
-  const meteredCall = async ({ kind, trigger, call, prompt, fallbackReply = '', model = '', provider = '' }) => {
+  const meteredCall = async ({ background=false, kind, trigger, call, prompt, fallbackReply = '', model = '', provider = '' }) => {
     const cfgUsage = await loadUsageConfig();
     let capCheck = { allow: true, reason: 'no-cap', used: 0, cap: cfgUsage.cap, remaining: Infinity };
 
@@ -121,9 +121,8 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
       const rows = await readUsageRows(home.usagePath).catch(() => []);
       capCheck = checkDailyCap({
         rows,
-        cap: cfgUsage.cap,
-        trigger,
-        kind,
+        cap: cfgUsage.cap, trigger, kind,
+        reserve: cfgUsage.onCapReached === 'block' && companionActive?.(), background,
         nowMs: Date.now(),
         tzOffsetMinutes: cfgUsage.tzOffsetMinutes,
       });
@@ -132,9 +131,9 @@ export function createUsageRuntime({ home, cfg, warn, pushEvent, sessionControll
         if (cfgUsage.onCapReached === 'block') {
           const live = liveRoute();
           const route = { model: str(model) || live.model, provider: str(provider) || live.provider };
-          await recordUsage(buildBlockedRow({ kind, note: `daily token cap reached (${capCheck.used}/${capCheck.cap})`, ...route }));
+          await recordUsage(buildBlockedRow({ kind, note: capCheck.reason === 'companion-reserve' ? 'reserved for companion' : `daily token cap reached (${capCheck.used}/${capCheck.cap})`, ...route }));
           pushEvent('usage-blocked', { kind, used: capCheck.used, cap: capCheck.cap });
-          return { ok: false, blocked: true, reason: 'daily-token-cap', used: capCheck.used, cap: capCheck.cap };
+          return { ok: false, blocked: true, reason: capCheck.reason === 'companion-reserve' ? capCheck.reason : 'daily-token-cap', used: capCheck.used, cap: capCheck.cap };
         }
       }
     }

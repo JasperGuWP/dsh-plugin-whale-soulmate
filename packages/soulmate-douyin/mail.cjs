@@ -1,19 +1,33 @@
 const {link}=require('./links.cjs')
 const clean=(s,n)=>String(s||'').replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,n)
 function settings(value={}){
- return {to:clean(value.to,512),autoDM:value.autoDM!==false,pinned:value.pinned||'',results:value.results!==false,chat:value.chat!==false}
+ return {to:clean(value.to,512),autoDM:value.autoDM!==false,pinned:value.pinned||'',identity:value.identity?.url&&value.identity.url===value.pinned?value.identity:null,results:value.results!==false,chat:value.chat!==false}
+}
+function profileUrl(value){
+ const s=clean(value,512)
+ const id=s.match(/^https:\/\/www\.douyin\.com\/user\/([\w-]{3,200})\/?(?:[?#].*)?$/)?.[1]||
+   s.match(/^sec_uid[:：]\s*([\w-]{3,200})$/i)?.[1]||(/^MS4wLjAB[\w-]{10,190}$/.test(s)?s:'')
+ return id&&id!=='self'?'https://www.douyin.com/user/'+id:''
 }
 function recipient(rows,to){
- to=clean(to,512).replace(/^(https:\/\/www\.douyin\.com\/user\/[\w-]{3,200})\/?(?:[?#].*)?$/,'$1')
+ to=clean(to,512)
  const seen=new Map()
  for(const r of rows){
-   if(!/^https:\/\/www\.douyin\.com\/user\/[\w-]{3,200}$/.test(r.url)||r.url.endsWith('/self')||!clean(r.name,64))continue
-   if(!seen.has(r.url))seen.set(r.url,{name:clean(r.name,64),number:clean(r.number,64),url:r.url})
+   const url=profileUrl(r?.url)
+   if(!url||!clean(r?.name,64))continue
+   if(!seen.has(url))seen.set(url,{name:clean(r.name,64),number:clean(r.number,64),url})
  }
  const all=[...seen.values()]
  if(!to)return rows[0]?.name&&all[0]?.url===rows[0]?.url?all[0]:undefined
- const exact=all.filter(r=>r.name===to||r.number===to.replace(/^@/,'')||r.url===to)
- if(exact.length===1)return exact[0]
+ const direct=profileUrl(to)
+ if(direct)return seen.get(direct)
+ if(/^https?:|^sec_uid[:：]/i.test(to))return
+ const byId=all.find(r=>r.url.split('/').pop()===to)
+ if(byId)return byId
+ const numbers=all.filter(r=>r.number&&r.number===to.replace(/^@/,''))
+ const names=all.filter(r=>r.name===to)
+ const matches=new Set([...numbers,...names])
+ if(matches.size===1)return numbers[0]||names[0]
 }
 const voices={
  short:['刷到这个，给你看看。','你觉得呢？','今天还好吗？'],
@@ -42,4 +56,4 @@ function draft(rows,options){
  }
  return lines.join('\n')
 }
-module.exports={settings,recipient,draft}
+module.exports={settings,recipient,draft,profileUrl}

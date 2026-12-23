@@ -1,3 +1,4 @@
+const {DOUYIN_CSS}=require('./styles-douyin.mjs')
 const {ARCADE_CSS}=require('./styles-arcade.mjs')
 // The plugin stylesheet: injected once on apply, removed on dispose.
 const { CSS_KEY } = require('./util.mjs')
@@ -219,6 +220,8 @@ const { BILLING_CSS } = require('./styles-billing.mjs')
 .sm-life button{cursor:pointer;transition:background .15s}.sm-life button:hover{background:#7e9bff26}.sm-life button[aria-pressed=true]{background:var(--lc);color:white}
 .sm-life input{accent-color:var(--lc)}.sm-life option{background:Canvas;color:CanvasText}
 .sm-life video,.sm-life img{width:100%;height:185px;object-fit:contain;background:radial-gradient(ellipse,#a9caff44,transparent 70%);border-radius:14px}
+.sm-life.sm-dy{gap:10px;grid-template-columns:minmax(0,1fr)}
+${DOUYIN_CSS}
 .sm-life code{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.sm-life progress{width:100%;accent-color:var(--lc)}
 
 ${ARCADE_CSS}

@@ -2,7 +2,8 @@
 // "thinking" latch. Everything here is per-apply runtime state; the assembly
 // only wires it to ctx.systemPrompt and the host session controller.
 
-import { buildDriftAnchor, buildPersonaSystemPrompt, getDisplayName, getNotebookTitles, loadSoulmateState, normalizeGender } from '../persona.mjs';
+import { disposition } from '../companionship.mjs';
+import { getEffectiveTraits, buildDriftAnchor, buildPersonaSystemPrompt, getDisplayName, getNotebookTitles, loadSoulmateState, normalizeGender } from '../persona.mjs';
 import { VOICE_REMINDER } from '../persona-voice-card.mjs';
 import { composePresenceDigest } from '../memory-engine.mjs';
 import { loadInvariants } from '../layers/index.mjs';
@@ -245,14 +246,14 @@ export function createPromptEngine({ home, warn, sessionController, pushEvent })
     const sessionId = sessionContext?.sessionId ?? sessionContext?.id;
     if (sessionId) lastSessionId = sessionId;
     touchPetActivity();
-    const { conf, text } = await composePrompt();
+    const { conf, state, text } = await composePrompt();
     promptCache = text;
     if (conf.persona.personaOncePerSession && sessionId) {
       const first = !seenSessions.has(sessionId);
       seenSessions.add(sessionId);
       if (!first) {
         const { innerTitle } = getNotebookTitles(conf.persona);
-        return `# Soulmate（沿用本会话已注入的人设：「${getDisplayName(conf.persona)}」，称呼用户「${conf.persona.callUser}」，写日记用${innerTitle}）`;
+        return `# Soulmate（沿用本会话已注入的人设：「${getDisplayName(conf.persona)}」，称呼用户「${conf.persona.callUser}」，写日记用${innerTitle}）\n${disposition(getEffectiveTraits(conf.persona),state).cue}`;
       }
     }
     return text;

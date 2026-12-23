@@ -4,12 +4,12 @@ import {homedir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {loadConfig} from '../soulmate-core/state.mjs'
 
-export function createWindow(home,watched,onMail){
+export function createWindow(home,watched,onMail,plan){
  let mail={phase:'idle'},child,ready,id=0,until=0,message='',disposed=false
  const pending=new Map()
- function request(key,send){
+ function request(key,send,timeout=35000){
    return new Promise((resolve,reject)=>{
-     const timer=setTimeout(()=>finish(null),35000)
+     const timer=setTimeout(()=>finish(null),timeout)
      function finish(data){
        clearTimeout(timer);pending.delete(key)
        if(data)resolve(data)
@@ -36,6 +36,12 @@ export function createWindow(home,watched,onMail){
    return request('ready',()=>p.on('message',m=>{
      if(child!==p)return
      if(m.event==='ready')pending.get('ready')?.({})
+     else if(m.event==='plan'){
+       const reply=answer=>{
+         if(!disposed&&p===child&&p.connected)try{p.send({planKey:m.key,answer},()=>{})}catch{}
+       }
+       Promise.resolve().then(()=>plan?.(m.request)??'local').then(reply,()=>reply('stop'))
+     }
      else if(m.event==='mail'){mail=m.mail;onMail?.(mail)}
      else if(m.event==='status'){until=m.until;message=m.message}
      else if(m.event==='watched')void watched(m.item).catch(()=>{message='记录保存失败'})
@@ -60,7 +66,7 @@ export function createWindow(home,watched,onMail){
    if(!p?.connected||disposed)throw Error('window closed')
    return request(key,()=>p.send({...opts,id:key,action},error=>{
      if(error)pending.get(key)?.(null)
-   }))
+   }),['primary','resolve'].includes(action)?95000:['openPeer','messages','feedBegin','feedNext','feedCheck'].includes(action)?65000:35000)
  }
  function dispose(){
    disposed=true

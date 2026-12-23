@@ -160,7 +160,7 @@ async function openInbox(person){
  let clicked=false,seen=false,matched=false,searched=false
  for(let i=0;i<28;i++){
    if(location.origin!=='https://www.douyin.com'||(person&&location.origin+location.pathname!==person.url))return {issue:'页面已切换'}
-   const dialogs=all(document,'[data-e2e="im-dialog"]')
+   const dialogs=all(document,'[data-e2e="im-dialog"],[role=dialog]:has([data-e2e="conversation-item"]),[role=dialog]:has([data-e2e="conversation-title"])')
    if(dialogs.length>1)return {issue:'检测到多个消息面板，请关闭多余面板'}
    if(!dialogs.length&&!clicked){
      const entries=person?.strategy==='header'
@@ -172,8 +172,13 @@ async function openInbox(person){
      seen=true
      if(!person&&all(dialogs[0],'[data-e2e="conversation-item"],input,[data-e2e="msg-input"]').length)return {opened:true}
      if(!person){await new Promise(resolve=>setTimeout(resolve,350));continue}
-     const list=all(dialogs[0],'[data-e2e="conversation-item"]')
-     const rows=list.filter(row=>all(row,'.conversationConversationItemtitle').some(n=>n.innerText.trim()===person.name))
+     const list=all(dialogs[0],'[data-e2e="conversation-item"],[role=listitem]:has([data-e2e="conversation-title"])')
+     const rows=list.filter(row=>{
+       if(!all(row,'.conversationConversationItemtitle,[data-e2e="conversation-title"]').some(n=>n.innerText.trim()===person.name))return false
+       const ids=all(row,'a[href*="/user/"]').filter(a=>a.href).map(a=>a.href.split(/[?#]/)[0].replace(/\/$/,''))
+       const uid=row.getAttribute?.('data-sec-uid')
+       return (!uid||person.url.endsWith('/'+uid))&&ids.every(url=>url===person.url)
+     })
      if(!rows.length&&person.strategy==='search'&&!searched&&i>2){
        const fields=all(dialogs[0],'input[placeholder*="搜索"]')
        if(fields.length===1&&!fields[0].value){
@@ -189,7 +194,7 @@ async function openInbox(person){
        const profile=all(document,'[data-e2e="user-detail"] [data-e2e="live-avatar"] img').filter(n=>!n.closest('[data-e2e="im-dialog"]'))
        const avatar=all(rows[0],'img').filter(n=>key(n)&&key(n)===key(profile[0]))
        if(profile.length===1&&avatar.length===1){
-         const title=rows[0].querySelector('.conversationConversationItemtitle')
+         const title=rows[0].querySelector('.conversationConversationItemtitle,[data-e2e="conversation-title"]')
          const r=title.getBoundingClientRect()
          const x=Math.round(r.x+r.width/2),y=Math.round(r.y+r.height/2)
          if(!title.contains(document.elementFromPoint(x,y))){

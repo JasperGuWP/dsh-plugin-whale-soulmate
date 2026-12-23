@@ -100,6 +100,7 @@ const { SidebarBillingCard, TurnCostBadge } = require('./billing-card.mjs')
           select: sessionId => sessionId, inject: sessionId => ({sessionId}),
         }, SessionBill)))
 
+        disposers.push(slots.inject('conversation.composer',()=>require('./douyin-reply.mjs').installReply(slots)))
         mountPanellist()
 
         // Cost summary in the sidebar footer, immediately above the profile/settings area.

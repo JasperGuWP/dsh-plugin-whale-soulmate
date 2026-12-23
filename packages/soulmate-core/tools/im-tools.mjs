@@ -70,11 +70,12 @@ export function imTools({
         } else {
           const sessionId = ensured.sessionId;
           const userLine = str(payload?.text).trim() || '（空消息）';
-          const visible = `【微信】${userLine}`;
+          const channel = ({weixin:'微信',qq:'QQ',feishu:'飞书',dingtalk:'钉钉'})[payload.platform] || '即时消息';
+          const visible = '【'+channel+'】'+userLine;
           const instructions = [
             prompt,
-            '场景：微信私聊回复草稿。',
-            '硬性禁止：调用任何工具（尤其 soulmate_im_send / 微信发送类工具）；不要真的去发微信。',
+            '场景：'+channel+(payload.speaker?.isGroup?'群聊':'私聊')+'回复草稿。',
+            '硬性禁止：调用任何工具（尤其 soulmate_im_send / 发送类工具）；只生成草稿。',
             '只输出一段给对方看的口语正文（一两句，不要空行、不要分点、不要旁白如「微信回过了」）。',
           ].join('\n');
           if (promptEngine && typeof promptEngine.setWakeInstructions === 'function') {

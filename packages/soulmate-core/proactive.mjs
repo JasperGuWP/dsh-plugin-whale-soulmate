@@ -120,9 +120,9 @@ function composeText(kind, persona) {
   const selfRef = String(persona?.selfRef ?? '').trim() || '我';
   const preset = String(persona?.preset ?? '').trim();
   const traits = persona?.traits || {};
-  const sassiness = Number(traits.sassiness) || 50;
-  const clinginess = Number(traits.clinginess) || 50;
-  const tsundere = Number(traits.tsundere) || 50;
+  const sassiness = num(traits.sassiness, 50);
+  const clinginess = num(traits.clinginess, 50);
+  const tsundere = num(traits.tsundere, 50);
 
   const byPreset = {
     'rice-whale': {

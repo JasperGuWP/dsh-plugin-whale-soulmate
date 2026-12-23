@@ -19,6 +19,13 @@ function installLifeBridge(){
  return ()=>{disposed=true;clearTimeout(timer);document.removeEventListener('input',input,true)}
 }
 const touches={head:['heart','摸摸头，充好电啦！'],face:['happy','脸颊有点痒～'],hand:['wave','来，击个掌！'],body:['pout','衣角都被你捏皱啦。'],combo:['game','三连击！接住这颗星星 ✦']}
+const touchLines={
+ rest:['唔…再眯一会儿。','轻点，困着呢。','手借我靠一下。','让我窝会儿。','慢一点嘛。'],
+ soft:['嗯，别松手。','脸有点热。','碰一下就好。','挪过来一点。','好啦，我在呢。'],
+ play:['才没等你摸。','啧，偷袭啊。','这掌算我赢。','又捏我衣角。','手速挺快啊。'],
+ warm:['再摸一下嘛。','好啦，要脸红了。','牵住啦。','挨着你坐会儿。','接住你啦。'],
+ curious:['咦，发现什么了？','在看我的脸？','你也想试试？','这里有机关吗？','下一招呢？']
+}
 function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
  const speech=require('./pet-speech.mjs').petSpeech({stage,getPet,act,say})
  const box=document.createElement('div'),chip=document.createElement('button'),menu=document.createElement('div')
@@ -40,10 +47,13 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
    clicks=(now-last<900?clicks:0)+(kind==='nuzzle'?2:1);last=now
    const key=clicks>=3?'combo':y<.24?'head':y<.48?'face':y<.76&&(x<.31||x>.69)?'hand':'body'
    if(key==='combo')clicks=0
-   const [action,text]=touches[key]
-   sticker(({head:'💗 开心',face:'😊 害羞',hand:'🖐 击掌',body:'🙃 哼哼',combo:'🌟 连击'})[key])
+   const [action,base]=touches[key]
+   const profile=life.style||{}
+   const line=touchLines[profile.tone]?.[Object.keys(touches).indexOf(key)]
+   const text=profile.familiar&&key==='combo'&&profile.tone!=='rest'?'又是咱们的三连击。':line||base
+   sticker(profile.tone==='rest'?'💤 犯困':({head:'💗 开心',face:'😊 害羞',hand:'🖐 击掌',body:'🙃 哼哼',combo:'🌟 连击'})[key])
    void api('life',{action:'touch',zone:key})
-   return {action:options.actions?.[key]||action,text}
+   return {action:options.actions?.[key]||(profile.tone==='rest'?'sit':action),text}
  }
  function close(){clearTimeout(expire);open=false;menu.style.display='none';box.style.display='none'}
  async function jump(tab,row){
@@ -124,9 +134,10 @@ function createPetLife({hit,stage,widget,getPet,video,screens,act,reduced,say}){
      }
    }
    if(open)return
-   if(!next)next=time+165000
-   if(still&&time>next&&options.roam&&!life.quiet&&!life.tasks?.length&&time-p.m.lastAct>60000){
-     next=time+240000;perch(Math.random()<.5)
+   const pace=life.style?.pace??1
+   if(!next&&pace)next=time+165000/pace
+   if(still&&pace&&time>next&&options.roam&&!life.quiet&&!life.tasks?.length&&time-p.m.lastAct>60000){
+     next=time+240000/pace;perch(Math.random()<.5)
    }
    const task=life.tasks?.[0],notice=life.notice,wait=task?.key==='wait'
    focus=options.tasks&&(wait?task:Date.now()-notice?.at<12000?notice:task)

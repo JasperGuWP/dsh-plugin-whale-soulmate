@@ -285,6 +285,11 @@ export function checkDailyCap(input = {}) {
   if (used >= cap) {
     return { allow: false, reason: 'daily-cap-reached', used, cap, remaining: 0 };
   }
+  // Keep the last tenth available to active conversation. No exemption from the hard cap.
+  const optional = input.background || ['dream-llm', 'distill-llm'].includes(input.kind);
+  if (input.reserve && optional && cap - used <= Math.ceil(cap / 10)) {
+    return { allow: false, reason: 'companion-reserve', used, cap, remaining: cap - used };
+  }
   return { allow: true, reason: 'within-cap', used, cap, remaining: cap - used };
 }
 

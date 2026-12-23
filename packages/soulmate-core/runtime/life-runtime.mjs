@@ -1,7 +1,9 @@
 import {settings} from './speech-engine.mjs'
 import {join} from 'node:path'
 import {readFile,stat} from 'node:fs/promises'
-import {atomicWriteJson} from '../state.mjs'
+import {petStyle,setFeeling} from '../companionship.mjs'
+import {getEffectiveTraits,loadSoulmateState} from '../persona.mjs'
+import {loadConfig,atomicWriteJson} from '../state.mjs'
 import {localDateKey} from '../usage.mjs'
 
 const flags={tasks:true,follow:true,stickers:true,roam:true,quiet:false,smartQuiet:true,external:false}
@@ -31,6 +33,22 @@ export function createLife(home,pushEvent,warn=()=>{}){
   const path=join(home.rootDir,'life.json')
   const first=stat(home.rootDir).then(s=>localDateKey(s.birthtimeMs||s.mtimeMs)).catch(()=>localDateKey(Date.now()))
   let state,queue=Promise.resolve(),quietUntil=0,latest,navigate,notice,emotion,serial=0
+  let cached,refreshAt=0
+  function feel(name,until){
+    emotion={name,until}
+    setFeeling(home,name,until)
+    refreshAt=0
+  }
+  async function currentStyle(){
+    if(Date.now()>=refreshAt){
+      refreshAt=Date.now()+15000
+      try{
+        const [conf,body]=await Promise.all([loadConfig(home),loadSoulmateState(home)])
+        cached=petStyle(getEffectiveTraits(conf.persona),body)
+      }catch{refreshAt=0}
+    }
+    return cached
+  }
   const active=new Map(),pending=new Map(),recent=[],seen=new Map()
   const ready=load().catch(e=>warn('读取陪伴设置失败',e))
   const opts=()=>({...defaults,...state?.options})
@@ -92,13 +110,13 @@ export function createLife(home,pushEvent,warn=()=>{}){
         s.xp+=out.xp
       }
     })
-    if(won)emotion={name:'开心',until:Date.now()+120000}
+    if(won)feel('开心',Date.now()+120000)
     return out
   }
   function earn(key,zone){
     if(!goals.some(([k])=>k===key))throw Error('任务不存在')
     const day=localDateKey(Date.now())
-    if(key==='touch')emotion={name:({face:'害羞',body:'嘟嘴',combo:'兴奋'})[zone]||'开心',until:Date.now()+120000}
+    if(key==='touch')feel(({face:'害羞',body:'嘟嘴',combo:'兴奋'})[zone]||'开心',Date.now()+120000)
     return change(s=>credit(s,key,day))
   }
   function publish(id,key,source='DSH'){
@@ -111,7 +129,7 @@ export function createLife(home,pushEvent,warn=()=>{}){
       pending.delete(id)
       if(key==='done')void earn('work').catch(()=>{})
       recent.unshift(row);recent.splice(12)
-      if(key!=='cancel')emotion={name:key==='done'?'得意':'委屈',until:at+90000}
+      if(key!=='cancel')feel(key==='done'?'得意':'委屈',at+90000)
     }else {
       active.set(id,row)
       if(active.size>100){const first=active.keys().next().value;active.delete(first);pending.delete(first)}
@@ -170,7 +188,7 @@ export function createLife(home,pushEvent,warn=()=>{}){
   function reactToImage(action,label){
     if(quiet())return
     visual={action,label,at:Date.now()}
-    emotion={name:label,until:visual.at+45000}
+    feel(({pout:'委屈',happy:'开心',sit:'放松',heart:'温暖',eat:'饿了',think:'好奇'})[action]||'专注',visual.at+45000)
   }
   async function snapshot(){
     await ready;await load()
@@ -186,7 +204,7 @@ export function createLife(home,pushEvent,warn=()=>{}){
     const anniversaries=options.dates.filter(d=>day>=d.date&&day.slice(5)===d.date.slice(5))
     if(day===hundred)anniversaries.push({title:'相伴百日',date:hundred})
     if(day>met&&day.slice(5)===met.slice(5))anniversaries.push({title:'相伴 '+(Number(day.slice(0,4))-Number(met.slice(0,4)))+' 周年',date:met})
-    return {douyinAt:Date.now()-suggestion<15000?suggestion:undefined,visual:Date.now()-visual?.at<12000?visual:undefined,records:state.records||{},met,hundred,options,quiet:quiet(),tasks,recent:[...recent],notice,navigate,daily,badges,xp:state.xp||0,
+    return {style:await currentStyle(),douyinAt:Date.now()-suggestion<15000?suggestion:undefined,visual:Date.now()-visual?.at<12000?visual:undefined,records:state.records||{},met,hundred,options,quiet:quiet(),tasks,recent:[...recent],notice,navigate,daily,badges,xp:state.xp||0,
       mood:emotion?.until>Date.now()?emotion.name:'',signal:tasks[0]?.key==='wait'?tasks[0]:latest,
       today:day,anniversaries}
   }

@@ -8,10 +8,10 @@ import {resolveSoulmateHome} from '../packages/soulmate-core/state.mjs'
 const at=Date.parse('2026-12-22T10:00:00+08:00')
 const a={name:'阿青',url:'https://www.douyin.com/user/AAA'}
 const b={name:'小夏',url:'https://www.douyin.com/user/BBB'}
-async function setup(t){
+async function setup(t,workspace){
  const dir=await mkdtemp(join(tmpdir(),'dy-chat-'))
  const env={peer:a,at,last:{id:'initial',incoming:'不要回复旧消息'},items:[],sent:[],prompts:[]}
- const deps={home:resolveSoulmateHome(dir),now:()=>env.at,
+ const deps={workspace,home:resolveSoulmateHome(dir),now:()=>env.at,
   library:async()=>({prefs:{to:env.to,pinned:env.pinned},options:{},items:env.items}),
   usage:{meteredCall:async r=>{assert.equal(r.trigger,'auto');return {out:await r.call()}},oneShotLlm:async r=>{env.prompts.push(r.prompt);return {text:'今天怎么样？'}}},
   win:{status:()=>({}),command:async (op,p)=>{
@@ -56,15 +56,19 @@ test('manual approval is exact, inbound messages deduplicate and history is scop
  await re.command({action:'chatForget',url:a.url})
  assert.equal((await re.snapshot()).peer,null);re.dispose()
 })
-test('automatic sharing and timed conversation honor budget and contact switch',async t=>{
+test('with auto surf off, automatic link sharing and timed conversation honor budget and contact switch',async t=>{
  const {env,run,chat}=await setup(t)
  env.items=[{id:'123456',url:'https://www.douyin.com/video/123456',title:'海边',watched:true,at}]
- await run('Settings',{options:{minutes:15,limit:2}})
+ await run('Settings',{options:{surf:false,minutes:15,limit:2}})
  await run('Start',{auto:true});await chat.tick()
  assert.equal(env.sent.length,0)
  env.at+=900000;await chat.tick();assert.match(env.sent[0],/海边/)
- env.at+=900000;await chat.tick();assert.equal(env.sent[1],'今天怎么样？')
+ env.at+=900000;await chat.tick()
+ assert.equal(env.sent.length,1)
+ assert.match((await chat.snapshot()).notice,/等对方接话/)
  env.last={id:'next',incoming:'hi'};await chat.tick()
+ assert.equal(env.sent[1],'今天怎么样？')
+ await chat.tick()
  assert.match((await chat.snapshot()).notice,/上限/)
  env.at+=86400000;env.peer=b;await chat.tick()
  assert.equal(env.sent.length,2);assert.equal((await chat.snapshot()).active,false)
@@ -285,4 +289,52 @@ test('primary follows verified binding, preserves separate roles and never promo
  assert.equal((await chat.snapshot()).role,'friend')
  assert.equal((await chat.snapshot()).primary,false)
  assert.equal(env.sent.length,0)
+})
+
+test('changing surf interval reschedules only surfing and survives restart',async t=>{
+ const {env,run,chat,deps}=await setup(t)
+ await run('Start',{auto:true})
+ const next=(await chat.snapshot()).next
+ await run('Interval',{minutes:37})
+ const state=await chat.snapshot()
+ assert.equal(state.next,next)
+ assert.equal(state.surf.nextSurf,env.at+37*60000)
+ await assert.rejects(run('Interval',{minutes:0}))
+ chat.dispose()
+ const other=createConversation(deps)
+ t.after(()=>other.dispose())
+ assert.equal((await other.snapshot()).options.surfMinutes,37)
+})
+
+test('DSH manual replies are bound, literal, deduplicated and synced without model calls',async t=>{
+ const logs=[]
+ const workspace={push:(_,name,rows)=>logs.push(rows),status:()=>'已同步',sessionId:()=> 'primary'}
+ const {env,run,chat}=await setup(t,workspace)
+ env.pinned=a.url;env.to=a.name
+ await run('Bind')
+ await run('Settings',{options:limits({reply:false})})
+ await run('Start',{auto:true})
+ const target=()=>chat.replyTarget({pinned:env.pinned})
+ const request=()=>({action:'workspaceReply',sessionId:'primary',revision:target().revision,requestId:crypto.randomUUID(),text:'我会去的'})
+ const old=request()
+ env.last={id:'2',incoming:'周末见吗'}
+ await chat.tick()
+ assert.equal(logs.at(-1).at(-1).text,'周末见吗')
+ await assert.rejects(chat.command(old),/更新/)
+ await assert.rejects(chat.command({...request(),sessionId:'elsewhere'}),/核对/)
+ await assert.rejects(chat.command({...request(),text:' '}),/普通文字/)
+ const valid=request()
+ assert.equal((await chat.command(valid)).submitted,true)
+ await assert.rejects(chat.command(valid),/更新/)
+ assert.deepEqual(env.sent,['我会去的'])
+ assert.equal(logs.at(-1).at(-1).text,'我会去的')
+ assert.equal((await chat.snapshot()).used,1)
+ assert.equal(env.prompts.length,0)
+ const changed=request()
+ env.pinned=b.url
+ await assert.rejects(chat.command(changed),/核对/)
+ env.pinned=a.url
+ env.last={id:'3',incoming:'新消息'}
+ await assert.rejects(chat.command(request()))
+ assert.equal(env.sent.length,1)
 })

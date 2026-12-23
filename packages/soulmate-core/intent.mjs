@@ -11,6 +11,8 @@
 //   * When the intent LLM is off/unavailable, behaviour degrades to exactly the old
 //     schedule gate: this module never makes the plugin worse than before.
 
+import { periodOf } from './experience.mjs';
+import { opportunityScore } from './companionship.mjs';
 import { inRanges, localClock } from './proactive.mjs';
 
 const MINUTE = 60_000;
@@ -133,7 +135,7 @@ export function resolveEvents(rows, ids, status, reason = '', nowMs = Date.now()
  * Hard constraints mirror evaluateOpeningGate so intent never bypasses the software's
  * manners: quiet hours, idle guard, daily initiative quota.
  */
-export function evaluateIntentGate({ nowMs = Date.now(), tzOffsetMinutes = 480, config = {}, state = {}, events = [], decisions = [] } = {}) {
+export function evaluateIntentGate({ nowMs = Date.now(), tzOffsetMinutes = 480, config = {}, state = {}, events = [], decisions = [], traits, lessons = [] } = {}) {
   const now = num(nowMs, Date.now());
   const clock = localClock(now, num(tzOffsetMinutes, 480));
   const cfg = config ?? {};
@@ -170,9 +172,17 @@ export function evaluateIntentGate({ nowMs = Date.now(), tzOffsetMinutes = 480, 
   if (lastConsidered && now - lastConsidered < minGapMs) return silence('too-soon');
 
   // Highest-salience opportunities first; the model sees at most 6 so the prompt stays small.
+  const period=periodOf(Math.floor(clock.minutes/60))
+  const weights=new Map()
+  for(const note of lessons){
+    const age=now-Date.parse(note.updatedAt)
+    if(note.evidence>=3&&age>=0&&age<30*86400000)
+      weights.set(note.key,note.tone==='restraint'?-.2:note.tone==='encourage' ? .12:0)
+  }
+  const rank=e=>opportunityScore(e,traits,state)+(e.kind==='promise-due'?0:weights.get(e.kind+'|'+period)||0)
   const offered = pending
     .slice()
-    .sort((a, b) => b.salience - a.salience || (a.at < b.at ? -1 : 1))
+    .sort((a, b) => rank(b) - rank(a) || (a.at < b.at ? -1 : 1))
     .slice(0, 6);
   return { ok: true, consider: true, reason: 'events-due', events: offered, dateKey };
 }

@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {createWindow} from './window.mjs'
+import {createDouyinWorkspace} from './workspace.mjs'
 import {createConversation} from './conversation.mjs'
 import mail from './mail.cjs'
 import urls from './links.cjs'
@@ -11,7 +12,10 @@ import {reaction} from '../soulmate-core/runtime/vision.mjs'
 import {speechEngine,engines} from '../soulmate-core/runtime/speech-engine.mjs'
 
 import {createDouyinPersona,topics} from './persona.mjs'
-const defaults={learn:true,suggest:false,react:true,provider:'',model:''}
+import {chooseRoute} from './planner.mjs'
+import {DEFAULT_LIMIT,watchLimit,planWatch,watchVideo,continueLong} from './watch.mjs'
+import {understand} from './sample.mjs'
+const defaults={adaptive:true,videoMode:'',reserve:true,visionAssist:false,watchLimit:DEFAULT_LIMIT,learn:true,suggest:false,react:true,provider:'',model:''}
 const clip=(s,n=120)=>typeof s==='string'?s.trim().slice(0,n):''
 function tags(s){
  return [...new Set([...Object.keys(topics).filter(k=>topics[k].test(s)),...Array.from(s.matchAll(/#([\p{L}\p{N}_]{2,16})/gu),m=>m[1])])].slice(0,6)
@@ -21,7 +25,7 @@ export function interests(items){
  for(const item of items)for(const tag of item.tags||[])votes.set(tag,(votes.get(tag)||0)+(item.favorite?4:1))
  return [...votes.entries()].sort((a,b)=>b[1]-a[1]).slice(0,10)
 }
-export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr=speechEngine,feedIntervalMs=30000,now=Date.now}){
+export function createDouyin({home,services,life,memory,usage,makeWindow=createWindow,asr=speechEngine,now=Date.now}){
  const file=join(home.rootDir,'douyin','library.json')
  let state,queue=Promise.resolve(),worker,busy=false,closed=false
  async function load(){
@@ -62,9 +66,10 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
    return item
  }
  let trip=null,lastTrip=null
- const win=makeWindow(home,item=>record(item,true))
+ const win=makeWindow(home,item=>record(item,true),undefined,request=>chooseRoute(request,{usage,load,closed:()=>closed}))
  const persona=createDouyinPersona({home,life,memory,library:load})
- const chat=createConversation({home,persona,win,usage,now,library:load,onSurf:()=>{
+ const workspace=services&&createDouyinWorkspace({home,services,now})
+ const chat=createConversation({home,workspace,persona,win,usage,now,library:load,surfing:()=>!!trip,onSurf:()=>{
    setImmediate(async()=>{
      if(busy||closed||trip)return
      busy=true
@@ -89,7 +94,7 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
    const job=trip={url:c.peer.url,seen:new Set(),count:0,shared:0,miss:0,message:'正在打开推荐页'}
    try{
      const result=await win.command('feedBegin')
-     if(!result.ready||closed||trip!==job)throw Error()
+     if(!result.ready||closed||trip!==job)throw Error(result.issue||'未能启动推荐页')
      job.message='正在自主冲浪，私信监听保持开启'
      scheduleFeed(job)
      return {hint:job.message}
@@ -100,18 +105,9 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
  }
  function scheduleFeed(job){
    if(closed||trip!==job)return
-   const started=Date.now()
-   const pause=()=>{if(trip===job)stopTrip('冲浪已暂停，请检查窗口、模型或聊天记录，不自动补发')}
-   job.timer=setTimeout(async()=>{
-     try{
-       const preview=await win.command('feedItem')
-       const fraction=preview?.title?await persona.watchFraction(preview.title):1
-       if(closed||trip!==job)return
-       const remaining=Math.max(0,Math.round(feedIntervalMs*fraction)-(Date.now()-started))
-       job.timer=setTimeout(()=>void advance(job).catch(pause),remaining)
-       job.timer.unref?.()
-     }catch{pause()}
-   },Math.round(feedIntervalMs/3))
+   job.timer=setTimeout(()=>advance(job).catch(()=>{
+     if(trip===job)stopTrip('冲浪已暂停，请检查窗口、模型或聊天记录，不自动补发')
+   }),500)
    job.timer.unref?.()
  }
  async function advance(job){
@@ -122,23 +118,67 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
    const item=await win.command('feedItem')
    if(!valid())return
    if(!item.id||job.seen.has(item.id)){
-     if(++job.miss>=3)return stopTrip('连续未识别到新作品，已停止冲浪')
-   }else{
-     job.miss=0;job.seen.add(item.id);job.count++
-     const row=await record(item,true)
-     if(!valid())return
-     if(!job.shared&&job.count<=3){
-       job.message='DSH 正在判断是否值得分享'
-       const result=await chat.nativeShare(row,valid)
-       if(!valid())return
-       if(result.issue)return stopTrip(result.issue)
-       if(result.sent){job.shared++;job.message='已分享视频卡片并提交留言，继续冲浪'}
-       else job.message='已跳过当前作品，继续冲浪'
-     }
+     if(++job.miss>=6)return stopTrip('连续未识别到新作品，已停止冲浪')
+     if(job.miss%3===0)await win.command('feedNext')
+     return scheduleFeed(job)
    }
-   if(job.count>=6)return stopTrip(job.shared?'本轮已完成，已分享一张卡片并提交留言':'本轮已完成，未分享作品')
-   await win.command('feedNext')
+   job.miss=0
+   const {options}=await load()
+   const limit=options.watchLimit
+   const plan=planWatch(await persona.watchFraction(item.title,chat.accountHistory()),item.duration,limit)
+   const note=message=>{if(valid())job.message=message}
+   note(plan.kind+' · '+(plan.ask?'先看 12 秒':item.duration&&plan.seconds>=item.duration?'看到结尾':'预计观看 '+Math.round(plan.seconds)+' 秒'))
+   const eligible=()=>valid()&&state.options.videoMode===options.videoMode&&state.options.provider===options.provider&&state.options.model===options.model
+   const sample=!job.blocked&&options.videoMode&&plan.share?win.command(options.videoMode==='full'?'feedSample':'feedSubtitle',{videoId:item.id}).catch(()=>null):null
+   let analysis
+   const describe=()=>analysis??=(async()=>{
+     if(!sample||!eligible())return ''
+     return understand({sample:await sample,item,options,usage,transcribe,valid:eligible})
+   })()
+   const result=await watchVideo({win,item,plan,limit,valid,note,
+     decide:async()=>continueLong({usage,options,item,kind:plan.kind,persona,summary:await describe()}),
+     wait:ms=>new Promise(resolve=>{job.timer=setTimeout(resolve,ms);job.timer.unref?.()})})
+   if(!valid())return
+   if(result==='cancelled')return
+   if(result==='changed')return scheduleFeed(job)
+   if(result==='stalled'||result==='unavailable')return stopTrip('视频未正常播放，请检查播放状态')
+   job.seen.add(item.id);job.count++
+   // Freeze the same player before slow inference so the next video cannot receive its comment.
+   const candidate=!job.blocked&&!job.shared&&plan.share&&result!=='skip'&&(job.count<=3||plan.kind==='特别喜欢')
+   const paused=candidate?await win.command('feedPause',{videoId:item.id}):null
+   if(!valid())return
+   const summary=await describe()
+   if(!valid())return
+   const row=await record(item,true,eligible()?summary:'')
+   if(summary&&options.react&&eligible())life?.reactToImage?.(...reaction(summary))
+   if(!valid())return
+   if(paused?.ok){
+       note('DSH 正在判断是否值得分享')
+       const share=await chat.nativeShare({...row,summary},eligible)
+       if(!valid())return
+       if(share.issue)return stopTrip(share.issue)
+       if(share.blocked){job.blocked=true;note('自动额度不足，仅浏览')}
+       else if(share.sent){job.shared++;note('已分享视频卡片并提交留言，继续冲浪')}
+       else note('已跳过当前作品，继续冲浪')
+   }
+   if(job.count>=6)return stopTrip(job.blocked?'本轮已完成，自动额度不足，未分享':job.shared?'本轮已完成，已分享一张卡片并提交留言':'本轮已完成，未分享作品')
+   const moved=await win.command('feedNext',{videoId:item.id})
+   if(!valid())return
+   if(moved.issue)return stopTrip(moved.issue)
    scheduleFeed(job)
+ }
+ async function recognize(prefs){
+   await win.command('primary',{prefs})
+   const m=win.status().mail,target=m?.target
+   if(m?.phase!=='identified'||!target)return {hint:m?.hint||'未识别主私信人，请核对主页'}
+   if(prefs.pinned&&prefs.pinned!==target.url)return {hint:'主私信人主页发生变化，已暂停，请核对收件人'}
+   if(!mail.recipient([target],prefs.pinned||prefs.to))return {hint:'身份与输入不符，请核对抖音号或主页'}
+   if(prefs.to&&!closed){
+     const identity={url:target.url,resume:prefs.identity?.resume===true,secUid:target.url.split('/').pop(),name:target.name,
+       number:target.number||'',avatar:target.avatar||'',photo:target.photo||''}
+     await update(s=>{s.prefs.pinned=target.url;s.prefs.identity=identity})
+   }
+   return {target,hint:prefs.to?'已核验并绑定主私信人':'已识别首位关注，未绑定'}
  }
  async function connectPrimary(){
    const {prefs}=await load()
@@ -146,13 +186,8 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
    if(win.status().until>Date.now()||['ready','sending','browsing','resolving'].includes(win.status().mail?.phase))throw Error()
    chat.unbind()
    try{
-     await win.command('primary',{prefs})
-     const m=win.status().mail,target=m?.target
-     if(m?.phase!=='identified'||!target||!mail.recipient([target],prefs.to))throw Error()
-     if(prefs.pinned&&prefs.pinned!==target.url){
-       chat.stop('主私信人主页发生变化，已暂停，请重新核对收件人')
-       return {hint:'主私信人主页发生变化，未开启自动私信'}
-     }
+     const {target,hint}=await recognize(prefs)
+     if(!target){chat.stop(hint);return {hint}}
      if(closed)return {}
      let opened=await win.command('openPeer',{target})
      const tried=new Set()
@@ -177,50 +212,123 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
      await chat.command({action:'chatBind'})
      const {peer}=await chat.snapshot()
      if(!peer||peer.url!==target.url||peer.name!==target.name||closed)throw Error()
-     if(!prefs.pinned)await update(s=>{s.prefs.pinned=peer.url})
-     return await chat.command({action:'chatStart',url:peer.url,auto:true})
+     const result=await chat.command({action:'chatStart',url:peer.url,auto:true})
+     await update(s=>{if(s.prefs.identity?.url===peer.url)s.prefs.identity.resume=true})
+     return result
    }catch{
      const hint='自动私信未开启，请检查登录状态、关注列表和聊天对象后重试'
      chat.stop(hint)
      return {hint}
    }
  }
+ let midnight
+ async function maintain(){
+   if(!workspace||closed)return
+   try{
+     if(!workspace.hasHistory())return
+     await chat.prune(workspace.days())
+     if(!closed)workspace.maintain()
+   }finally{
+     if(!closed){
+       midnight=setTimeout(()=>maintain().catch(()=>{}),86400000-(now()+28800000)%86400000+500)
+       midnight.unref?.()
+     }
+   }
+ }
+ if(workspace)void maintain().catch(()=>{})
  // Resume only contacts previously verified on this device.
  const resume=setTimeout(async()=>{
    if(busy||closed)return
    busy=true
    try{
      const {prefs}=await load()
-     if(prefs.autoDM&&prefs.to&&prefs.pinned&&!win.status().open)await connectPrimary()
+     if(workspace&&prefs.pinned&&prefs.identity?.url===prefs.pinned)await chat.backfill(prefs.identity)
+     if(prefs.autoDM&&prefs.to&&prefs.pinned&&(!prefs.identity||prefs.identity.resume)&&!win.status().open)await connectPrimary()
    }catch{chat.stop('自动私信恢复失败')}finally{busy=false}
  },3000)
  resume.unref?.()
  async function snapshot(){
    await queue
    const s=await load()
-   return {...s,trip:!!trip,surf:trip?{count:trip.count,shared:trip.shared,message:trip.message}:lastTrip,chat:await chat.snapshot(),interests:interests(s.items),window:win.status(),whisper:engines().whisper}
+   return {...s,companion:chat.reserving()?await persona.identity():undefined,trip:!!trip,surf:trip?{count:trip.count,shared:trip.shared,message:trip.message}:lastTrip,chat:await chat.snapshot(),interests:interests(s.items),window:win.status(),whisper:engines().whisper}
  }
  async function run(b){
    if(!b||b.confirm!==true||closed)throw Error()
    const action=b.action
-   if(action==='surfShare')return startTrip()
-   if(trip&&!['stop','close','chatStop','chatReceipt'].includes(action))return {ok:false,error:'自动冲浪中，请先停止本轮'}
-   if(trip&&action!=='chatReceipt'){stopTrip('本轮已停止');if(action==='stop')return {hint:'已停止冲浪，私信继续监听'}}
+   if(action==='historyPolicy'&&workspace){
+     if(!b.days||b.purgeConfirmed===true){
+       workspace.configure(b)
+       await chat.prune(b.days)
+       return {hint:'私信历史设置已保存'}
+     }
+     return {ok:false,error:'请确认保留期限'}
+   }
+   if(action==='workspaceReply'){
+     if(trip)return {ok:false,error:'冲浪中，请先停止本轮或等待结束'}
+     try{return await chat.command(b)}
+     catch(e){return {ok:false,error:/^[\u4e00-\u9fff]/.test(e.message)?e.message:'提交状态不明，请核对抖音，勿重复发送'}}
+   }
+   if(action==='inspectPage'){
+     const state=await win.command('inspectPage')
+     return {...state,hint:state.issue||'当前页面 · '+state.page+(state.playing?' · 播放中':'')}
+   }
+   if(action==='companionOptions'){
+     const {key,value}=b
+     if(!['adaptive','videoMode','reserve'].includes(key))throw Error()
+     if(key==='videoMode'){
+       const {options}=await load()
+       if(!['','full','subtitle'].includes(value)||value==='full'&&!options.model)throw Error()
+       if(value&&(b.model!==options.model||b.provider!==options.provider))return {ok:false,error:'模型已变化，请重新授权'}
+     }else if(typeof value!=='boolean')throw Error()
+     await update(s=>{s.options[key]=value})
+     return {hint:'陪伴设置已更新'}
+   }
+   if(action==='visionAssist'){
+     if(typeof b.enabled!=='boolean')throw Error()
+     if(b.enabled&&!(await load()).options.model)return {ok:false,error:'请先在陪看与感想中选择支持图片的抖音专用模型'}
+     await update(s=>{s.options.visionAssist=b.enabled})
+     return {hint:b.enabled?'已开启图标视觉辅助':'已关闭图标视觉辅助'}
+   }
+   if(action==='surfShare'){
+     const c=await chat.snapshot()
+     if(!trip&&!c.active){
+       const {prefs}=await load()
+       if(!prefs.to||!prefs.autoDM||!prefs.results||!prefs.chat)return {ok:false,error:'请先设置主私信人并开启自动私信、作品分享和主动聊天'}
+       const result=await connectPrimary()
+       if(!(await chat.snapshot()).active)return {ok:false,error:result.hint||'请先核对主私信人'}
+     }
+     return startTrip()
+   }
+   if(trip&&!['stop','close','chatStop','chatReceipt','chatSurf','chatInterval'].includes(action))return {ok:false,error:'自动冲浪中，请先停止本轮'}
+   if(trip&&action!=='chatReceipt'&&action!=='chatSurf'&&action!=='chatInterval'){stopTrip('本轮已停止');if(action==='stop')return {hint:'已停止冲浪，私信继续监听'}}
    if(action==='autoConnect')return connectPrimary()
    if(action==='chatStop'){
      chat.stop()
      await update(s=>{s.prefs.autoDM=false})
      return {hint:'已停止陪聊并关闭自动私信'}
    }
+   if(action==='unbindPrimary'){
+     if(['sending','browsing','resolving'].includes(win.status().mail?.phase))throw Error()
+     chat.unbind()
+     if(win.status().open)await win.command('discard')
+     await update(s=>{s.prefs=mail.settings({...s.prefs,to:'',autoDM:false,pinned:'',identity:null})})
+     return {hint:'已解除绑定并关闭自动私信，保留历史记录'}
+   }
+   if(action==='choosePrimary'){
+     const m=win.status().mail
+     if(m?.phase!=='unresolved'||!m.identify||!m.candidates?.some(c=>c.url===b.url)||!mail.profileUrl(b.url))return {ok:false,error:'候选已失效，请重新识别'}
+     if((await load()).prefs.pinned)return {ok:false,error:'请先解除原有绑定'}
+     return run({action:'prefs',confirm:true,...(await load()).prefs,to:b.url})
+   }
    if(action==='primary'){
      if(['ready','sending','browsing','resolving'].includes(win.status().mail?.phase)||win.status().until>Date.now())throw Error()
      chat.unbind()
-     await win.command('primary',{prefs:(await load()).prefs})
-     return {hint:win.status().mail?.hint}
+     const {hint}=await recognize((await load()).prefs)
+     return {hint}
    }
    if(action==='chatOpen'){
      const lib=await load(),target=win.status().mail?.target
-     const url=target&&(!lib.prefs.to||mail.recipient([target],lib.prefs.to))?target.url:lib.prefs.to
+     const url=lib.prefs.pinned||(target&&(!lib.prefs.to||mail.recipient([target],lib.prefs.to))?target.url:mail.profileUrl(lib.prefs.to))
      if(!/^https:\/\/www\.douyin\.com\/user\/[\w-]{3,200}$/.test(url))return {ok:false,error:'请先通过冲浪核对联系人，或填写并保存抖音个人主页链接'}
      chat.unbind()
      await win.command('navigate',{url})
@@ -245,11 +353,12 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
      chat.unbind()
      await update(s=>{
        const prefs=mail.settings({...b,pinned:''})
-       if(prefs.to===s.prefs.to)prefs.pinned=s.prefs.pinned
+       if(prefs.to===s.prefs.to){prefs.pinned=s.prefs.pinned;prefs.identity=s.prefs.identity}
        s.prefs=prefs
      })
      const {prefs}=await load()
      if(prefs.to&&prefs.autoDM)return connectPrimary()
+     if(prefs.to){const {hint}=await recognize(prefs);return {hint}}
      return {hint:'主私信人设置已保存'}
    }
    if(action==='round'||action==='resolve'){
@@ -276,8 +385,14 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
      return {sample:data}
    }
    if(action==='add')return {item:await record({url:b.text,title:b.title})}
+   if(action==='watchLimit'){
+     try{watchLimit(b.seconds)}catch(e){return {ok:false,error:e.message}}
+     await update(s=>{s.options.watchLimit=b.seconds})
+     return {hint:'观看上限已保存'}
+   }
    if(action==='options'){
-     const options={...defaults}
+     const prior=(await load()).options
+     const options={...defaults,adaptive:prior.adaptive,reserve:prior.reserve,videoMode:prior.model===(b.model||'')&&prior.provider===(b.provider||'')?prior.videoMode:'',watchLimit:prior.watchLimit,visionAssist:prior.visionAssist&&!!b.model&&prior.model===b.model&&prior.provider===b.provider}
      for(const k of ['learn','suggest','react'])options[k]=b[k]===true
      if(b.model){
        const rows=await usage.listHostModels()
@@ -354,13 +469,25 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
      return jsonOut(400,{ok:false,error:error||'抖音操作失败，请检查设置或文件'})
    }finally{if(write)busy=false}
  }}))
+ routes.push({method:'POST',paths:['/dsh-soulmate/api/douyin/history'],handler:async({body={},req}={})=>{
+   if(!workspace||closed||req?.headers?.['sec-fetch-site']==='cross-site')return jsonOut(403,{ok:false,error:'历史记录不可用'})
+   try{return jsonOut(200,{ok:true,...workspace.search(body)})}
+   catch{return jsonOut(400,{ok:false,error:'无法查询，请检查日期范围和关键词'})}
+ }})
+ routes.push({method:'GET',paths:['/dsh-soulmate/api/douyin/reply'],handler:async()=>{
+   const {prefs}=await load()
+   const target=chat.replyTarget(prefs)
+   if(target&&trip)target.reason='冲浪中，请先停止本轮或等待结束'
+   return jsonOut(200,{ok:true,ids:await chat.replySessions(),breaks:workspace?.breaks,videos:workspace?.videos,target})
+ }})
  async function agent(action){
+   if(action==='inspectPage')return win.status().open?{ok:true,...await win.command('inspectPage')}:{ok:false,error:'抖音窗口未打开'}
    if(action==='status'){
      const c=await chat.snapshot()
      const {prefs}=await load()
      const bound=!!(prefs.to&&prefs.autoDM&&prefs.results&&prefs.chat&&prefs.pinned&&prefs.pinned===c.peer?.url)
      return {ok:true,scheduled:c.surf.enabled&&bound,due:bound&&c.surf.due&&!trip&&!busy&&!c.busy,
-       nextSurf:c.surf.nextSurf,minutes:c.options.minutes,limit:c.options.limit,quiet:[c.options.start,c.options.end],
+       nextSurf:c.surf.nextSurf,minutes:c.options.surfMinutes,chatMinutes:c.options.minutes,limit:c.options.limit,quiet:[c.options.start,c.options.end],
        reason:!bound?'主私信人未连接或分享设置未开启':c.surf.surfHold,running:!!trip,surf:trip?.message||lastTrip?.message,phase:win.status().mail?.phase,active:c.active,auto:c.auto,listening:c.listening,notice:c.notice,hold:c.hold,used:c.used}
    }
    if(!['autoConnect','autoSurf','surfShare'].includes(action)||closed||busy||trip)return {ok:false,error:'当前操作不可用或任务已在进行'}
@@ -372,5 +499,5 @@ export function createDouyin({home,life,memory,usage,makeWindow=createWindow,asr
      return {ok:true,...await run({action,confirm:true})}
    }finally{busy=false}
  }
- return {routes,agent,dispose(){closed=true;stopTrip("已停止");clearTimeout(resume);chat.dispose();win.dispose();worker?.dispose()}}
+ return {reserveActive:()=>!!(state?.options.reserve&&state.prefs.autoDM&&state.prefs.pinned&&chat.reserving()),routes,agent,dispose(){closed=true;stopTrip("已停止");clearTimeout(resume);clearTimeout(midnight);workspace?.dispose();chat.dispose();win.dispose();worker?.dispose()}}
 }

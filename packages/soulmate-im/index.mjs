@@ -18,7 +18,8 @@ import { join } from 'node:path';
 import { encodeQrDataUrl } from '../soulmate-core/qr-encode.mjs';
 import { appendJsonl, atomicWriteJson, loadConfig, loadCredentials, maskKey, saveConfigAuto } from '../soulmate-core/state.mjs';
 import { appendPrivacyAudit, inspectAndScrub } from '../soulmate-core/privacy-firewall.mjs';
-import { getDisplayName } from '../soulmate-core/persona.mjs';
+import { rapport, disposition } from '../soulmate-core/companionship.mjs';
+import { getEffectiveTraits, getDisplayName } from '../soulmate-core/persona.mjs';
 import { appendImChat, listImChat, recentImBotSend } from '../soulmate-core/im-chat.mjs';
 
 export const IM_EXTENSION_ID = 'soulmate-im';
@@ -1228,12 +1229,22 @@ export function buildTemplateReply({ persona = {}, state = {}, text = '', memori
   const me = str(persona.selfRef) || '我';
   const call = str(persona.callUser) || '你';
   const opener = (MOOD_OPENERS[state.mood] ?? MOOD_OPENERS.happy)(call, me);
+  const cue=rapport([text]);
+  const style=disposition(getEffectiveTraits(persona),state);
+  if(cue.pause)return /晚安|睡了/.test(text)?'晚安，好好睡。':'好，先忙你的。';
+  if(cue.hurt)return style.warm?'我在呢。想慢慢说也行，想安静一会儿我就陪着。':'听起来挺不好受的。我在，慢慢来。';
+  if(cue.joy)return style.playful?'我就知道你能行。好吧，还是有点替你得意。':'真替你高兴！';
   const lines = [opener];
   const fact = (memories.facts ?? []).find((f) => !str(f.topic).startsWith('[im:'));
   const wiki = (memories.wiki ?? [])[0];
   if (trusted && fact) lines.push(`${me}记得「${clip(fact.topic, 20)}」：${clip(fact.content, 60)}`);
   else if (trusted && wiki) lines.push(`${me}翻了翻小本本，《${clip(wiki.title, 20)}》里有相关的记录。`);
-  lines.push(`你说的「${clip(text.replace(/\s+/g, ' '), 30)}」${me}收到了。`);
+  if(lines.length===1) {
+    if(/^(嗨|你好|在吗|哈喽|早安|早上好)[呀啊。！!？?]*$/.test(text.trim()))return opener;
+    const topic=text.trim().match(/^([\p{L}\p{N} ]{2,16})(?:怎么写|怎么做|怎么办|如何处理)[？?。]*$/u)?.[1];
+    if(topic)return topic+'这件事，我还没想清楚，先不乱给建议。';
+    return style.concise?'我在。刚才没想好怎么接。':'我在听。刚才那句话，我还没想好怎么接。';
+  }
   return lines.join('\n');
 }
 
@@ -1362,6 +1373,12 @@ export async function handleInboundImMessage(soulmateService, event = {}, option
 
   // 6. in-character reply
   const persona = { ...(conf.persona ?? {}), name: getDisplayName(conf.persona) };
+  if (!isOwner) persona.callUser = '你';
+  // Read only this DM. Never fall back to the all-contacts query on a missing sender.
+  const recent = !isGroup && senderId && platform
+    ? await listImChat(home, {platform,peerId:senderId,limit:13}).catch(()=>[]) : [];
+  const thread = recent.filter(m=>m.id!==userLogged?.entry?.id).slice(0,12).reverse()
+    .map(m=>({role:m.role,text:clip(m.text,120)}));
   // Image-only turn: the description IS the answer. This avoids a second visible
   // 「【微信】[图片]」 home-session nudge and the conversational detour it caused.
   const reply = imageOnly
@@ -1373,6 +1390,7 @@ export async function handleInboundImMessage(soulmateService, event = {}, option
     : clip(
       await generateReply({
         event: ev,
+        thread,
         text,
         visionText,
         imageUnseen,

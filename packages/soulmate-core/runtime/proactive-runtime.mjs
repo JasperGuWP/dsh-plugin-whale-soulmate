@@ -4,7 +4,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { appendJsonl, loadConfig, readJsonlTail, saveConfigAuto } from '../state.mjs';
-import { getDisplayName, getNotebookTitles, loadSoulmateState } from '../persona.mjs';
+import { getEffectiveTraits, getDisplayName, getNotebookTitles, loadSoulmateState } from '../persona.mjs';
 import { listSessionEpisodes, listTrustItems, recordEpisode as recordEpisodeImpl, reflectToWiki } from '../memory-engine.mjs';
 import { getEngineSnapshot } from '../layers/index.mjs';
 import { estimateTokens } from '../budget.mjs';
@@ -59,7 +59,7 @@ export function createProactiveRuntime({
   const { runDistillationCheck, maybeAutoOffLlm } = createProactiveDistill({ home, warn, pushEvent, usage, loadFactsForDream });
   // Intent layer: when on, the schedule gate becomes an opportunity source and *she* decides.
   const experience = createExperienceRuntime({ home, warn, pushEvent, usage });
-  const intent = createIntentRuntime({ home, warn, pushEvent, usage, chatHome, experienceBlock: experience.experienceBlock });
+  const intent = createIntentRuntime({ home, warn, pushEvent, usage, chatHome, experienceBlock: experience.experienceBlock, loadExperience:experience.loadStore });
   // Weekly gate + growth snapshot live in their own module (600-line assembly ceiling).
   const growth = createGrowthRuntime({ home, warn });
   const biliLlm = createBiliLlmAdapters({ home, usage });
@@ -444,7 +444,7 @@ export function createProactiveRuntime({
       state,
       config: cfg,
       recent: await proactiveRecent(),
-      persona: conf.persona,
+      persona: {...conf.persona,traits:getEffectiveTraits(conf.persona)},
     });
 
     if(quiet()){plan.speak=false;plan.reason='focus'}
@@ -506,7 +506,7 @@ export function createProactiveRuntime({
     // IM proactive: whitelist-gated first messages, her angle when intent produced one.
     let imRes = { ok: true, ran: false, reason: 'disabled' };
     try {
-      imRes = await imProactive.runImProactiveIfDue({
+      imRes = quiet() ? {ok:true,ran:false,reason:'focus'} : await imProactive.runImProactiveIfDue({
         at,
         angle: intentRes?.ran && intentRes.action && intentRes.action !== 'silent' && intentRes.action !== 'defer'
           ? str(intentRes.angle || intentRes.reason)

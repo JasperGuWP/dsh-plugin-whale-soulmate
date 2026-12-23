@@ -35,7 +35,7 @@ async function page(op,person,text){
    await pause()
  }
 }
-function createMail(getWindow,status){
+function createMail(getWindow,status,lookup){
  let state={phase:'idle'},rows=[],options=settings(),busy=false
  const publish=next=>{state=next;status({mail:state})}
  async function invoke(...args){
@@ -58,20 +58,28 @@ function createMail(getWindow,status){
    busy=true
    options={...settings(config||options),tone:config?.tone||options.tone}
    const text=identify?'':draft(rows,options)
-   let issue=''
+   let issue='',candidates=[]
    try{
      if(!text&&!identify){publish({phase:'empty',hint:'没有可分享的作品或两项私信都已关闭'});return}
      publish({phase:'resolving',text,count:rows.length})
      const win=getWindow()
-     if(!manual||!win.webContents.getURL().match(/^https:\/\/www\.douyin\.com\/user\/self\/?(?:[?#]|$)/))await win.loadURL(site+'user/self')
-     const result=await invoke('following',!manual||identify)
-     issue=result?.issue||(result?.rows?.length?'未找到唯一匹配，请核对昵称或填写主页链接':'')
-     const target=recipient(result?.rows||[],options.to)
+     let target
+     if(lookup&&options.to){
+       const result=await lookup(win,options)
+       target=result.target
+       candidates=result.candidates||[]
+       issue=result.issue
+     }else{
+       if(!manual||!win.webContents.getURL().startsWith(site+'user/self'))await win.loadURL(site+'user/self')
+       const result=await invoke('following',!manual||identify)
+       issue=result?.issue
+       target=recipient(result?.rows||[],options.to)
+     }
      if(!target)throw Error()
      if(identify){publish({phase:'identified',target,hint:'已识别主私信人，尚未发送消息'});return}
      publish({phase:'ready',count:rows.length,target,text,nonce:randomUUID()})
    }catch{
-     publish({phase:'unresolved',identify,count:rows.length,text,hint:issue||'请登录并在「我」打开关注列表后重新识别。若重名或未显示抖音号，可填对方主页链接。'})
+     publish({phase:'unresolved',identify,candidates,count:rows.length,text,hint:issue||'请登录并在「我」打开关注列表后重新识别。若重名或未显示抖音号，可填对方主页链接。'})
    }finally{busy=false}
  }
  async function submit(nonce){

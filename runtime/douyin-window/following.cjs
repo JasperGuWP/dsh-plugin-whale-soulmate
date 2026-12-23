@@ -28,7 +28,8 @@ async function following(auto){
        lines.find(s=>!title.test(s)&&!/^(已关注|相互关注|互相关注|私信|粉丝|抖音号|回关|推荐关注|可能认识)/.test(s))||''
      const number=label(row).match(/抖音号[：:]\s*([\w.-]+)/)?.[1]||''
      const prev=rows.get(url)
-     rows.set(url,{url,name:(label(a).split('\n')[0]||prev?.name||name).slice(0,64),number:prev?.number||number})
+     const avatar=row.querySelector('img')?.currentSrc?.split('?')[0].split('/').pop().split('~')[0]||prev?.avatar||''
+     rows.set(url,{url,avatar,name:(label(a).split('\n')[0]||prev?.name||name).slice(0,64),number:prev?.number||number})
    }
    return [...rows.values()].slice(0,150)
  }

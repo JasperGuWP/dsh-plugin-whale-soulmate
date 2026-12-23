@@ -1,6 +1,7 @@
 // 人设一句话小传：给「主动开口」与「看片观感」共用，保证台词/评价带当前性格，
 // 而不是滑回中性助手腔。只读预设与五维/心情，不碰隐私字段。
-import { PRESETS } from './persona.mjs';
+import { disposition } from './companionship.mjs';
+import { PRESETS, getEffectiveTraits } from './persona.mjs';
 
 const str = (v) => (typeof v === 'string' ? v : v == null ? '' : String(v));
 
@@ -21,7 +22,7 @@ export function personaVoiceBrief(persona = {}, state = {}) {
   const preset = PRESETS[str(persona.preset).trim()];
   const bits = [];
   if (preset?.description) bits.push(str(preset.description).replace(/\s+/g, '').replace(/[。；;]+$/, ''));
-  const t = persona.traits || preset?.traits || {};
+  const t = preset || persona.traits ? getEffectiveTraits(persona) : {};
   const notes = [];
   if (Number(t.sassiness) >= 70) notes.push('吐槽犀利');
   if (Number(t.tsundere) >= 70) notes.push('嘴硬心软');
@@ -37,5 +38,6 @@ export function personaVoiceBrief(persona = {}, state = {}) {
   if (catchphrases) bits.push(`口吻参考（只学语气，样例里的情境不是真事，不得当成发生过复述）：${catchphrases}`);
   const mood = MOOD_SHORT[str(state?.mood).trim()];
   if (mood) bits.push(`当下心情：${mood}`);
+  if (preset || persona.traits) bits.push(disposition(t,state).cue);
   return bits.join('。');
 }

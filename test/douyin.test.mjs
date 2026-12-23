@@ -34,6 +34,10 @@ test('Douyin has independent ledger, options, dedupe, interests and local-only s
  await writeFile(path,'untouched')
  const options=(await request()).options
  assert.equal(options.suggest,false)
+ assert.equal(options.watchLimit,180)
+ for(const seconds of [9,1801,10.5,'20'])assert.equal((await post('watchLimit',{seconds})).ok,false)
+ assert.equal((await post('watchLimit',{seconds:90})).ok,true)
+ assert.equal((await request()).options.watchLimit,90)
  assert.equal((await request({action:'open',text:url})).ok,false)
  assert.equal((await request({action:'open',confirm:true,text:url},{'sec-fetch-site':'cross-site'})).ok,false)
  assert.equal((await post('open',{text:'https://www.bilibili.com/video/BV1'})).ok,false)
@@ -125,7 +129,7 @@ test('DSH agent locates the inbox and shares only one validated work from this t
  const who={name:'测试联系人',url:'https://www.douyin.com/user/AAA'}
  let mail,notify,cards=0,advances=0
  const sent=[],strategies=[],prompts=[]
- const d=createDouyin({home,feedIntervalMs:25,usage:{meteredCall:async x=>{prompts.push(x.prompt);return {out:await x.call()}},oneShotLlm:async x=>({text:x.prompt.includes('header')?'header':'海边散步好惬意，你喜欢看海吗？'})},
+ const d=createDouyin({home,usage:{listHostModels:async()=>[{provider:'test',id:'vision'}],meteredCall:async x=>{prompts.push(x.prompt);return {out:await x.call()}},oneShotLlm:async x=>({text:x.image?'海面倒映橙色霞光':x.prompt.includes('header')?'header':'海边散步好惬意，你喜欢看海吗？'})},
    makeWindow:()=>{
      notify=m=>{mail=m}
      return {status:()=>({mail,open:true}),dispose(){},command:async(op,p)=>{
@@ -135,7 +139,9 @@ test('DSH agent locates the inbox and shares only one validated work from this t
        if(op==='identify')return {target:who}
        if(op==='read')return cards?{id:'new-card',card:true}:{id:'existing'}
        if(op==='feedBegin')return {ready:true}
-       if(op==='feedItem')return {id:'7344567890123456789',url,title:'海边'}
+       if(op==='feedItem')return {id:'7344567890123456789',url,title:'海边',position:1,duration:1,ended:true}
+       if(op==='feedSample')return {id:p.videoId,image:'/9j/AAAA'}
+       if(op==='feedPause')return {ok:true}
        if(op==='feedCheck')return {verified:true}
        if(op==='feedCommit'){cards++;return {clicked:true}}
        if(op==='feedNext')advances++
@@ -148,11 +154,16 @@ test('DSH agent locates the inbox and shares only one validated work from this t
  const post=async body=>JSON.parse((await d.routes[1].handler({body:{...body,confirm:true}})).body)
  await post({action:'prefs',to:who.name})
  await post({action:'chatSettings',options:{start:'00:00',end:'00:00'}})
+ const model={provider:'test',model:'vision'}
+ assert.equal((await post({action:'options',...model})).ok,true)
+ assert.equal((await post({action:'companionOptions',key:'videoMode',value:'full',...model})).ok,true)
  assert.equal((await d.agent('surfShare')).ok,true)
  assert.equal((await d.agent('surfShare')).ok,false)
  for(let i=0;i<200&&!advances;i++)await new Promise(r=>setTimeout(r,10))
  assert.equal(cards,1)
  assert.match(prompts.at(-1),/声纹卡/)
+ assert.match(prompts.at(-1),/海面倒映橙色霞光/)
+ assert.match(prompts.at(-1),/第一人称/)
  assert.match(prompts.at(-1),/"关系":"主人"/)
  assert.doesNotMatch(prompts[0],/声纹卡/)
  assert.ok(advances>0)
@@ -183,7 +194,26 @@ test('agent and background loop share the same authorized per-contact deadline a
  const post=async body=>JSON.parse((await d.routes[1].handler({body:{...body,confirm:true}})).body)
  await post({action:'prefs',to:who.name})
  assert.equal((await d.agent('autoSurf')).ok,false)
- await post({action:'chatSettings',options:{surf:true,share:true,minutes:120}})
+ assert.equal((await d.agent('status')).scheduled,true)
+ assert.equal((await post({action:'chatSurf',enabled:'false'})).ok,false)
+ await post({action:'chatSurf',enabled:false})
+ assert.equal((await d.agent('status')).scheduled,false)
+ d.dispose()
+ d=createDouyin(deps)
+ assert.equal((await post({action:'surfShare'})).ok,true)
+ assert.equal((await d.agent('status')).scheduled,false)
+ assert.equal((await d.agent('status')).running,true)
+ await post({action:'chatSurf',enabled:true})
+ assert.equal((await d.agent('status')).running,true)
+ await post({action:'chatSurf',enabled:false})
+ assert.equal((await d.agent('status')).scheduled,false)
+ assert.equal((await d.agent('status')).running,true)
+ await post({action:'stop'})
+ assert.equal(starts,1)
+ starts=0
+ await post({action:'chatSurf',enabled:true})
+ await post({action:'chatSettings',options:{share:true,minutes:120}})
+ assert.equal((await post({action:'companionOptions',key:'adaptive',value:false})).ok,true)
  const due=time+7200000
  assert.equal((await d.agent('status')).nextSurf,due)
  assert.equal((await d.agent('autoSurf')).ok,false)
