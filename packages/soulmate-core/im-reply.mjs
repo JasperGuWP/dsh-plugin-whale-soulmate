@@ -45,7 +45,7 @@ export function composeImPersonaPrompt({
       memBits.push(`- 小本本《${clip(w.title, 24)}》`);
     }
   }
-  const mood = str(state.mood) || 'neutral';
+  const mood = str(state.feeling) || str(state.mood) || 'neutral';
   const platformLabel = platform === 'weixin' ? '微信' : platform;
   const sp = speaker && typeof speaker === 'object' ? speaker : null;
   const identityLine = sp?.isGroup

@@ -55,7 +55,26 @@
 
 <a id="release-guide"></a>
 
-## 新版亮点 · v0.2.307
+## v0.2.310 · 从 v0.2.307 升级
+
+### 抖音私信和陪伴
+
+- **拒绝与恢复分享**　对方说“别给我发视频了”后，插件会记住该联系人的选择。重连或聊起其他话题不会恢复分享。对方明确说“可以继续给我发视频了”后才恢复。
+- **只收不发**　免打扰期间或当天私信额度用完后，已连接的单聊仍会接收文字并同步到抖音工作区。重连时按上次消息位置补收页面上可识别的来信，去重且不自动补发过期回复。离线期间的完整历史无法保证。
+- **控制主动行为**　取消自动冲浪会停止当前定时轮次和后续排程，手动启动的轮次可点「停止冲浪」。同时关闭自动冲浪和主动聊天后，不会定时推送已看作品。自动回复单独控制。
+- **模型故障恢复**　生成自动私信失败后保持监听，分别等待约 30 秒和 60 秒再试，连续失败三次跳过本次发送。无法确认是否已发送时仍会停止，避免重复发信。
+- **兴趣与心情**　“喜欢猫，不喜欢游戏”会分开记录。短暂情绪优先用于聊天、语音和私信，消退后恢复基础心情。
+- **长视频理解**　计划观看至少 40 秒时，根据实际进度在开头、中段和接近结束时最多取三段。完整模式每段三帧，可结合字幕和本地语音转写，可能产生额外模型费用。仅采集推荐播放器，不截私信。
+
+### 插件更新
+
+- 安装时复用当前配置的 pnpm 依赖缓存，查找可用的 DSH 运行环境，防止重复点击。安装超时或失败会提示原因，重试前可重新检查。
+- npm 下载中断时可切换到 GitHub 同版本包，仍须满足原 npm 完整性校验。跳过预发布版和版本不匹配的附件，校验失败停止安装。
+- 安装后核对磁盘版本，保留「重启生效」提示。检查时显示不可用的来源，避免把检测失败误报成已是最新。
+
+新版更新器随本版生效。旧版若无法一键升级，请按[快速安装](#快速安装)手动安装一次，然后重启 DSH。
+
+### v0.2.307 功能回顾
 
 从 v0.2.289 升级后，桌宠、主会话、抖音和即时消息会参考同一套成长后的性格。你可以从 DSH 直接回复抖音私信、打开分享过的视频，也可以让伙伴根据自己的兴趣和你的反馈决定看什么、什么时候开口。
 
@@ -108,9 +127,9 @@
 3. **先试一轮。** 点「私信中心 → 只生成草稿」，检查收件人与内容，点「核对并发送」才会发出这条草稿。想逐条审核回复，可在「设置 → 联系人」打开消息列表，进入对应单聊，点「识别当前聊天」和「开启逐条确认」。
 4. **分享视频卡片。** 开启自动私信，在「设置 → 冲浪」保留「允许分享冲浪作品」与「主动发起聊天」，连接后点「开始冲浪」。每轮看 6 条，前 3 条和后续特别喜欢的作品可参与分享判断。没有合适的就跳过。选中后从视频右侧的分享按钮找到同一位主私信人，核对昵称、头像和主页，最多分享 1 张原生卡片。确认聊天中出现新卡片后，再发一句相关留言，继续浏览和监听回复。
    在「设置 → 冲浪 → 单条观看上限」可设置 10–1800 秒，默认 180 秒，含重播。自主冲浪时，兴趣低的作品看 3–8 秒，一般兴趣看 30%–70%，喜欢的看到结尾，特别喜欢的最多重播一次。时长达到 2 分钟且预计观看超过 12 秒时，先看 12 秒，再将标题、时长、兴趣等级和可用的片段摘要交给所选模型决定是否续看，可能产生费用。无法判断就跳过。草稿模式仍按每条 30 秒运行。
-5. **定时循环。** 在首屏勾选「自动冲浪」即可排程，取消勾选不影响当前轮和私信设置。在首屏的冲浪间隔框输入 1–1440 的整数，点「保存间隔」或按回车。默认 120 分钟，修改后重新计算下轮时间，不改变主动聊天间隔。开启「设置 → 冲浪」中的动态间隔后，会按精力、心情和好奇心将下轮间隔调到基准的 75%–150%，仍限制在 1–1440 分钟内。关闭后按固定间隔安排新一轮。北京时间 22:00–次日 08:00 免打扰，每天默认 8 次发送尝试。卡片和留言各占 1 次，回复也计入额度。剩余不足 2 次时不启动定时冲浪。
+5. **定时循环。** 在首屏勾选「自动冲浪」即可排程，取消勾选会停止正在进行的定时轮次和后续排程，不改变私信设置。在首屏的冲浪间隔框输入 1–1440 的整数，点「保存间隔」或按回车。默认 120 分钟，修改后重新计算下轮时间，不改变主动聊天间隔。开启「设置 → 冲浪」中的动态间隔后，会按精力、心情和好奇心将下轮间隔调到基准的 75%–150%，仍限制在 1–1440 分钟内。关闭后按固定间隔安排新一轮。北京时间 22:00–次日 08:00 免打扰，每天默认 8 次发送尝试。卡片和留言各占 1 次，回复也计入额度。剩余不足 2 次时不启动定时冲浪。
 
-**视频理解**　在「抖音设置 → 模型与视觉 → 推荐视频理解」选择模式。默认仅标题，可选标题与字幕。选择支持图片的专用模型并授权后，完整模式可从独立推荐播放器采集三帧画面、可用字幕和短音轨。音轨用本机 Whisper 转写，需要安装轻量语音包。只取当前推荐视频，不截私信窗口。视频切换会丢弃不匹配的样本。缺少素材时只参考已有信息，片段摘要不代表看过整部作品。更换模型后需重新授权。
+**视频理解**　在「抖音设置 → 模型与视觉 → 推荐视频理解」选择模式。默认仅标题，可选标题与字幕。选择支持图片的专用模型并授权后，完整模式只从独立推荐播放器采集画面、可用字幕和短音轨。计划观看至少 40 秒的作品会按实际进度在中段和接近结束时补采，每条最多三段，每段三帧，最多调用三次画面分析，可能增加模型费用。音轨用本机 Whisper 转写，需要安装轻量语音包。只取当前推荐视频，不截私信窗口。视频切换会丢弃不匹配的样本。缺少素材时只参考已有信息，片段摘要不代表看过整部作品。更换模型后需重新授权。
 
 **分享与聊天**　伙伴会挑一个有感触的细节写留言，也可以跳过。开启「设置 → 私信 → 独立主动聊天」后，即使没有分享也可以问候。会参考最近三次分享和对方的回应，减少重复、连环提问和催回。对方表示先忙或晚安后，自动问候和分享可暂停最多 4 小时，收到新话题后重新判断。取消自动冲浪不会自动关闭私信。
 
@@ -346,7 +365,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 ```bash
 # 方式二：从 GitHub Release 下载 tarball 安装（离线 / 指定渠道时用）
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.307.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.310.tgz
 ```
 
 ```bash
@@ -367,8 +386,8 @@ dsh plugin --profile web add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93
 
 ```bash
 npm pack
-# 使用上一步输出的文件名，以下以 v0.2.307 为例
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.307.tgz
+# 使用上一步输出的文件名，以下以 v0.2.310 为例
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.310.tgz
 dsh --patch ./cordis.patch.yml
 ```
 
@@ -485,7 +504,14 @@ Architecture: [`docs/DESIGN.md`](./docs/DESIGN.md) · Credits: [`NOTICE.md`](./N
 
 ![Intent autonomy and experience panel](docs/showcase/intent-experience.png)
 
-### What's new in v0.2.307
+### What's new in v0.2.310
+
+- **Douyin DMs** keep receiving and syncing identifiable text during quiet hours and after the daily sending limit. Reconnection uses a saved position to recover visible messages without replying to old ones. A request to stop video sharing stays in effect for that contact until they explicitly opt back in.
+- **Outreach controls** stop scheduled link sharing when automatic browsing and proactive chat are both off. Turning off automatic browsing also stops a running scheduled round. Reply generation retries after roughly 30 and 60 seconds while listening continues. An uncertain delivery is never retried automatically.
+- **Personality** distinguishes likes and dislikes in separate clauses. Temporary feelings override the base mood in prompts until they expire.
+- **Updates** reuse the profile's pnpm store, check for a working DSH runtime, prevent duplicate installs, report unavailable sources and timeouts, and verify the installed version before prompting for a restart. If an npm download fails, a matching GitHub asset must pass the original npm integrity check. Prereleases and mismatched assets are skipped. If the old updater fails, install this version manually once.
+
+#### Highlights from v0.2.307
 
 Since v0.2.289, the desktop pet, DSH, Douyin and IM replies use the companion’s evolving traits. Touch reactions and roaming respond to energy and familiarity. Temporary feelings fade. Private replies can draw on recent messages with the same contact on WeChat, QQ, Feishu and DingTalk. When intent and experience learning are enabled, curiosity, energy, promises and past responses help rank topics. Timing feedback requires at least three observations and expires after 30 days.
 
@@ -506,7 +532,7 @@ Open **soulmate → 抖音** in desktop DSH. The plugin uses the Douyin website 
 3. For a live round, enable automatic DMs, then check **允许分享冲浪作品** and **主动发起聊天** under **设置 → 冲浪**. Once connected, choose **开始冲浪**. DSH browses six videos and considers the first three and later favorites for sharing. Set **设置 → 冲浪 → 单条观看上限** to 10–1800 seconds (default 180, including one optional replay). Depending on interest, it skips after 3–8 seconds, watches 30–70%, or watches to the end. For videos of at least two minutes that merit more than 12 seconds, the model reviews the title, duration, available clip summary and interest level after 12 seconds. Model charges may apply. It skips unsuitable rounds. It checks the profile, name and avatar, shares at most one native card through Douyin’s Share menu and waits for the card to appear in chat before adding a personal comment.
 4. Under **抖音设置 → 私信**, keep **优先分享近 24 小时新看的抖音作品** enabled. Set the browsing interval on the main panel to 1–1440 minutes and click **保存间隔**. Adaptive scheduling uses 75%–150% of the base interval within those limits. Disable it for a fixed cadence. Independent greetings can run without a video. Busy or goodnight cues can pause automated outreach for up to four hours. Defaults are every 120 minutes, quiet hours from 22:00 to 08:00 Beijing time and eight send attempts per day including replies. Scheduled rounds need two available attempts for the card and comment. Ask DSH when the next round is due or request a round now. No external scheduler is needed.
 
-**Video understanding** defaults to titles only. Under **模型与视觉 → 推荐视频理解**, opt into subtitles or select an image-capable model and authorize three frames, available captions and local Whisper transcripts from the recommendation player. The sampler excludes the inbox. Missing media limits what the model can describe. Changing models resets consent. Authorized media and transcripts may incur fees. With automatic DMs and independent greetings active for a verified owner, the optional 10% reserve defers selected background analysis and memory jobs near a blocking daily token cap.
+**Video understanding** defaults to titles only. Under **模型与视觉 → 推荐视频理解**, opt into subtitles or select an image-capable model and authorize up to three clips of three frames each, available captions and local Whisper transcripts from the recommendation player. When planned viewing lasts at least 40 seconds, the sampler can add middle and near-end clips as playback progresses. It excludes the inbox. Missing media limits what the model can describe. Changing models resets consent. Authorized media and transcripts may incur fees. With automatic DMs and independent greetings active for a verified owner, the optional 10% reserve defers selected background analysis and memory jobs near a blocking daily token cap.
 
 **DSH workspace** opens a monthly conversation for each contact. Use **Ctrl+Enter** to send directly from the latest bound conversation without an LLM. Enter adds a line. Manual sends count toward the daily limit and respect quiet hours. **打开抖音视频** opens a shared post when its ID is known. Old volumes archive automatically. The default volume size is 500 messages, configurable from 1 to 5,000. Search by contact, date range or text and export Markdown or JSON. Local message retention defaults to unlimited, with 30, 90, 180 and 365 day options. Shortening retention deletes expired plugin history immediately. DSH copies, exports and Douyin originals remain separate.
 
@@ -677,7 +703,7 @@ dsh plugin --profile desktop add dsh-plugin-whale-soulmate
 
 # 2) from the latest GitHub Release tarball
 # https://github.com/JasperGuWP/dsh-plugin-whale-soulmate/releases/latest
-dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.307.tgz
+dsh plugin --profile desktop add ./dsh-plugin-whale-soulmate-0.2.310.tgz
 
 # 3) pin a Git commit and allow this package to run prepare in the profile’s allowBuilds
 dsh plugin --profile desktop add github:JasperGuWP/dsh-plugin-whale-soulmate#ec5cf93e7d47e29f4a064ac4740672d9c0ddc08b

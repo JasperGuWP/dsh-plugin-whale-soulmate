@@ -59,3 +59,19 @@ test('busy cues suppress outreach, new incoming message or time releases hold',(
  ms.push({role:'对方',text:'回来啦',at:at+30000})
  assert.equal(rhythm(ms,at+30000).pause,false)
 })
+
+test('short-term emotion overrides the base mood in chat, voice and IM',()=>{
+ const state={mood:'happy',feeling:'委屈',energy:80}
+ for(const txt of [buildPersonaSystemPrompt({persona},state),personaVoiceBrief(persona,state),composeImPersonaPrompt({persona,state})]){
+   assert.match(txt,/委屈/)
+   assert.doesNotMatch(txt,/心情[：:]?(开心|happy)/)
+ }
+ assert.equal(rapport(['别给我发视频了']).pause,true)
+ assert.equal(rapport(['不要再给我分享视频了']).pause,true)
+})
+test('mixed interests apply to their own clauses only',async()=>{
+ const {companionMemory}=await import('../packages/soulmate-douyin/persona.mjs')
+ for(const text of ['喜欢猫，不喜欢游戏','游戏不喜欢，但是猫喜欢','讨厌游戏，不过喜欢猫']){
+   assert.deepEqual(companionMemory([{role:'对方',text}]).偏好,{宠物:1,游戏:-1})
+ }
+})

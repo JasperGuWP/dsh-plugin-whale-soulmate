@@ -104,7 +104,7 @@ function Mail({identity,companion,prefs={},w,act,busy,active,auto,trip,surf,chat
  h('section',{hidden:!settings||tab!=='模型与视觉'},modelField,
      h('label',null,'推荐视频理解',h('select',{value:companion.videoMode||'',disabled:blocked,onChange:e=>{
        const value=e.target.value
-       if(!value||window.confirm((value==='full'?'将推荐视频片段的三帧画面、字幕和本地语音转写':'将推荐视频字幕')+'交给当前模型，可能产生费用。仅取推荐视频，无法获取时按现有素材判断。'))act('companionOptions',{key:'videoMode',value,provider:companion.provider,model:companion.model})
+       if(!value||window.confirm((value==='full'?'将推荐视频每段三帧画面、字幕和本地语音转写（每条最多三段）':'将推荐视频字幕')+'交给当前模型，可能产生费用。仅取推荐视频，无法获取时按现有素材判断。'))act('companionOptions',{key:'videoMode',value,provider:companion.provider,model:companion.model})
      }},h('option',{value:''},'仅标题'),h('option',{value:'subtitle'},'标题与字幕'),h('option',{value:'full',disabled:!hasModel},'画面、字幕与本地转写'))),
      h('small',null,'只采集推荐页播放器，不截取私信窗口。更换模型需重新授权。'),
      h('div',{className:'dy-line'},

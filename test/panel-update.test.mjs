@@ -126,3 +126,16 @@ test('badge: click 检查更新 POSTs update-check; up-to-date reply shows 已�
   const after = Badge({});
   assert.ok(texts(after).join('').includes('已是最新'), '检查完无更新给出反馈');
 });
+test('badge: install failure shows server reason and retry button', async () => {
+  const Badge = await loadBadge({ 0: { available: true, latest: '0.2.120' } }, async () => ({ ok: false, error: 'ERR_PNPM_UNEXPECTED_STORE' }));
+  await btnByText(Badge({}), '更新到').props.onClick();
+  assert.match(texts(Badge({})).join(''), /ERR_PNPM_UNEXPECTED_STORE/);
+  assert.ok(btnByText(Badge({}), '重试'));
+});
+
+test('badge: unavailable channels are named instead of claiming up to date', async () => {
+  const Badge = await loadBadge({}, async () => ({ ok: true, phase: 'idle', channelErrors: { npm: 'timeout', github: 'timeout' } }));
+  await btnByText(Badge({}), '检查更新').props.onClick();
+  assert.match(texts(Badge({})).join(''), /npm.*GitHub.*暂不可用/);
+  assert.doesNotMatch(texts(Badge({})).join(''), /已是最新/);
+});

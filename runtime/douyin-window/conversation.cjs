@@ -87,14 +87,13 @@ function inspectChat(op,target,text,expected){
  if(op==='read'){
    const nonText=!!(incoming&&!latest&&id&&last.querySelector('[data-e2e="msg-item-content"] img,[data-e2e="msg-item-content"] video,[data-e2e="msg-item-content"] [class*="MessageItemShare"]'))
    const batch=[]
-   if(expected!==undefined&&expected!==id&&latest){
-     const recent=rows.slice(-11)
+   if(expected!==undefined&&expected!==id&&id){
+     const recent=rows.slice(-101)
      const anchor=expected?recent.findIndex(n=>['data-message-server-id','data-message-id','data-msg-id'].some(k=>n.getAttribute(k)===expected)):-1
      if(anchor>=0||(!expected&&rows.length<=10)){
        for(const row of recent.slice(anchor+1)){
          const item=parse(row)
-         if(!item.latest||!item.id)batch.length=0
-         else batch.push({id:item.id,text:item.latest})
+         if(item.latest&&item.id)batch.push({id:item.id,text:item.latest})
        }
      }
    }

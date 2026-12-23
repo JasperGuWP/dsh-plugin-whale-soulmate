@@ -1,3 +1,4 @@
+import {videoConsent} from '../soulmate-core/companionship.mjs'
 import {direction,rhythm,spontaneousLine} from './dialogue.mjs'
 import {cutoff} from './history.mjs'
 import {randomUUID,createHash} from 'node:crypto'
@@ -48,6 +49,9 @@ export function restoreVideoIds(h,items){
 }
 export function createConversation({home,workspace,win,usage,library,onSurf,surfing=()=>false,now=Date.now,persona=createDouyinPersona({home,library})}){
  const file=join(home.rootDir,'douyin','conversation.json')
+ let retryAt=0,failures=0
+ const refuses=h=>h.videoOff??(h.messages.filter(m=>m.role==='对方').map(m=>videoConsent(m.text)).findLast(x=>x!==undefined)===false)
+ const canShare=h=>db.options.share&&!refuses(h)&&!rhythm(h.messages,now()).pause
  let cancelWatch,wake,composing=false,checkedAt=0
  let db,peer,active=false,auto=false,timer,busy=false,disposed=false,epoch=0,pending,notice='',cursor,next=0,queued=''
  async function load(){
@@ -96,6 +100,7 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
  const personaHistory=h=>isPrimary()?{...h,role:'owner'}:h
  function stop(msg='陪聊已停止'){
    cancelWatch?.();cancelWatch=null;clearTimeout(wake)
+   retryAt=failures=0
    active=false;auto=false;epoch++;pending=null;queued='';notice=msg;next=0
    clearTimeout(timer)
  }
@@ -104,14 +109,14 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
    const enabled=!!(active&&auto&&o.surf&&o.share)
    const nextSurf=enabled?history().nextSurf||0:0
    const remaining=o.limit-(db.ledger.day===day(t)?db.ledger.count:0)
-   const surfHold=!enabled?'定时冲浪未开启':blocked(o,db.ledger,t)||(remaining<2?'剩余发送额度不足两条':pending||queued||composing?'正在处理消息或草稿':'')
+   const surfHold=!enabled?'定时冲浪未开启':blocked(o,db.ledger,t)||(!canShare(history())?'对方已暂停分享':'')||(remaining<2?'剩余发送额度不足两条':pending||queued||composing?'正在处理消息或草稿':'')
    return {enabled,nextSurf,surfHold,due:!!(nextSurf&&nextSurf<=t&&!surfHold)}
  }
  // Manual starts and scheduled starts share one persisted deadline per verified account.
  async function claimSurf(url,scheduled){
    if(!active||!auto||disposed||busy||pending||queued||composing||peer?.url!==url)return false
    const state=surfStatus()
-   if(scheduled&&!state.due)return false
+   if(!canShare(history())||scheduled&&!state.due)return false
    if(!state.enabled)return !scheduled
    const v=epoch,h=history(),old=h.nextSurf
    busy=true
@@ -169,6 +174,7 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
  }
  async function send(id){
    const p=pending,version=epoch
+   if(p?.kind?.startsWith('分享')&&!canShare(history())){pending=null;fail('已暂停分享')}
    if(!active||!p||p.id!==id||p.url!==peer.url)fail('草稿已失效')
    if(now()-p.at>900000){pending=null;fail('草稿超过 15 分钟，请重新生成')}
    const current=await readPeer()
@@ -222,9 +228,9 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
  async function nativeShare(item,valid){
    if(!active||!auto||busy||pending||disposed||!valid()||!isPrimary())return {skip:true}
    const h=history(),version=epoch
-   if(h.shared.includes(item.id)||rhythm(h.messages,now()).pause)return {skip:true}
+   if(h.shared.includes(item.id)||!canShare(h))return {skip:true}
    const {prefs,options}=await library()
-   const ok=()=>active&&auto&&!disposed&&version===epoch&&valid()&&prefs.autoDM&&prefs.pinned===peer.url
+   const ok=()=>active&&auto&&canShare(h)&&!disposed&&version===epoch&&valid()&&prefs.autoDM&&prefs.pinned===peer.url
    if(!ok()||!prefs.chat||!prefs.results)return {skip:true}
    const used=db.ledger.day===day(now())?db.ledger.count:0
    if(blocked(db.options,db.ledger,now())||used+2>db.options.limit)return {issue:'免打扰或剩余额度不足两条'}
@@ -270,6 +276,27 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
      return {issue:'已点击分享，未核实新卡片，暂停留言且不重发'}
    }finally{busy=false;schedule()}
  }
+ // Record incoming messages before applying outbound limits. Never replay old replies.
+ async function receive(last,allowReply){
+   const h=history()
+   if(last.id===cursor)return
+   cursor=last.id;pending=null;queued='';retryAt=failures=0
+   h.cursor=cursor
+   if(last.id&&(last.incoming||last.batch?.length)){
+     const batch=last.batch?.length?last.batch:[{id:last.id,text:last.incoming}]
+     for(const item of batch){
+       if(!item.id||h.seen.includes(item.id))continue
+       const text=clean(item.text)
+       h.seen=[...h.seen,item.id].slice(-100)
+       if(!text){queued='';notice='敏感内容已跳过';continue}
+       const consent=videoConsent(text)
+       if(consent!==undefined)h.videoOff=!consent
+       if(db.options.reply||workspace)append(h,'对方',text)
+       queued=allowReply&&last.incoming&&item.id===last.id&&db.options.reply&&consent!==false?'回复':''
+     }
+   }
+   await save()
+ }
  async function step(force='',ids){
    const v=epoch
    if(!active||disposed)return
@@ -279,25 +306,14 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
    if(!last||v!==epoch)return
    if(pending&&now()-pending.at>900000){pending=null;notice='草稿已过期'}
    const reason=blocked(o,db.ledger,now())
-   if(reason){notice=reason;return}
+   const skip=last.nonText&&last.id!==cursor
+   await receive(last,!reason&&!last.composing)
+   if(v!==epoch)return
+   if(reason){queued='';notice=reason+'，继续接收消息';return}
    if(last.composing){notice='输入框已有草稿，等待你处理';return}
-   if(last.nonText&&last.id!==cursor){
-     cursor=last.id;pending=null;queued='';notice='已跳过非文字消息';return
-   }
-   if(cursor!==last.id){
-     cursor=last.id;pending=null;queued=''
-     if(last.incoming&&(o.reply||workspace)&&last.id&&!h.seen.includes(last.id)){
-       const batch=last.batch?.length?last.batch:[{id:last.id,text:last.incoming}]
-       for(const item of batch){
-         if(!item.id||h.seen.includes(item.id))continue
-         const text=clean(item.text)
-         h.seen=[...h.seen,item.id].slice(-100)
-         if(text){append(h,'对方',text);if(o.reply)queued='回复'}
-         else {queued='';notice='敏感内容已跳过'}
-       }
-       await save()
-     }
-   }
+   if(skip){notice='已跳过非文字消息';return}
+   if(force==='分享'&&!canShare(h)){notice='已暂停分享';return}
+   if(!force&&now()<retryAt)return
    if(v!==epoch||pending)return
    const lib=await library()
    if(v!==epoch)return
@@ -318,7 +334,7 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
    }
    const items=lib.items.filter(r=>r.watched&&r.at>now()-86400000&&!h.shared.includes(r.id)&&urls.link(r.url)&&(!ids||ids.includes(r.id))).slice(0,3)
    let item=items[0]
-   const kind=queued||force||(greeting?'问候':due&&o.share&&item?'分享':due&&o.proactive?'问候':'')
+   const kind=queued||force||(greeting?'问候':due&&o.proactive&&canShare(h)&&item?'分享':due&&o.proactive?'问候':'')
    if(!kind){
      if(due)next=now()+o.minutes*60000
      notice=o.reply?'等待新消息':'自动回复已关闭'
@@ -331,21 +347,34 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
    }
    if(kind==='分享'&&!item){notice='近 24 小时没有未分享的冲浪作品';return}
    let text
-   if(kind==='分享'&&ids){
-     notice='DSH 正在挑选作品并写私信'
-     const selected=await digest(items,lib.options)
-     item=selected.item;text=selected.text
-   }else if(kind==='分享'){
-     const title=clean(item.title).slice(0,60)
-     const prompt=await persona.context({history:personaHistory(h),subject:title})+direction('分享',h.messages,now())+'不附链接或标签，不虚构画面。素材：'+JSON.stringify({标题:title,片段:clean(item.summary)})
-     const {provider,model:modelId}=lib.options,kindId='douyin'
-     const r=await usage.meteredCall({kind:kindId,provider,model:modelId,trigger:'auto',prompt,call:()=>usage.oneShotLlm({kind:kindId,prompt,providerId:provider,modelId})})
-     const line=clean(r.out?.text)
-     if(!line||line.length>120||/https?:|www\.|\d{7,}|[<>@#]/i.test(line))fail('未生成合适的分享留言')
-     const label=title.split(/[#@]|https?:|www\.|\d{7,}/i)[0].trim().slice(0,36)
-     text=(label?'《'+label+'》':'')+line+' '+urls.link(item.url).url
-   }else text=await generate(kind,h,lib.options)
+   try{
+     if(kind==='分享'&&ids){
+       notice='DSH 正在挑选作品并写私信'
+       const selected=await digest(items,lib.options)
+       item=selected.item;text=selected.text
+     }else if(kind==='分享'){
+       const title=clean(item.title).slice(0,60)
+       const prompt=await persona.context({history:personaHistory(h),subject:title})+direction('分享',h.messages,now())+'不附链接或标签，不虚构画面。素材：'+JSON.stringify({标题:title,片段:clean(item.summary)})
+       const {provider,model:modelId}=lib.options,kindId='douyin'
+       const r=await usage.meteredCall({kind:kindId,provider,model:modelId,trigger:'auto',prompt,call:()=>usage.oneShotLlm({kind:kindId,prompt,providerId:provider,modelId})})
+       const line=clean(r.out?.text)
+       if(!line||line.length>120||/https?:|www\.|\d{7,}|[<>@#]/i.test(line))fail('未生成合适的分享留言')
+       const label=title.split(/[#@]|https?:|www\.|\d{7,}/i)[0].trim().slice(0,36)
+       text=(label?'《'+label+'》':'')+line+' '+urls.link(item.url).url
+     }else text=await generate(kind,h,lib.options)
+   }catch(err){
+     if(v!==epoch)return
+     if(force)throw err
+     failures++
+     const delay=30*2**(failures-1)
+     retryAt=now()+delay*1000
+     if(failures>=3){queued='';next=Math.max(retryAt,now()+o.minutes*60000)}
+     notice=failures>=3?'生成失败，已跳过本次发送，继续监听':'模型暂不可用，继续监听，'+delay+' 秒后重试'
+     if(failures>=3)failures=0
+     return
+   }
    if(v!==epoch)return
+   retryAt=failures=0
    if(blocked(o,db.ledger,now()))return
    queued='';next=now()+o.minutes*60000
    if(!text){
@@ -357,9 +386,6 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
    if(auto)await send(pending.id)
  }
  function listen(){
-   if((!db.options.reply&&!workspace)||composing||blocked(db.options,db.ledger,now())){
-     cancelWatch?.();cancelWatch=null;clearTimeout(wake);return
-   }
    if(!win.watch||!active||disposed||cancelWatch||busy)return
    const v=epoch
    cancelWatch=win.watch(peer,cursor,changed=>{
@@ -410,6 +436,7 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
        }
        try{await save()}catch(e){db.options=previous;if(account)account.nextSurf=oldDeadline;throw e}
        if(active){
+         if(!o.share||(!o.surf&&!o.proactive)){if(pending?.kind==='分享')pending=null}
          if(o.minutes!==previous.minutes)next=now()+o.minutes*60000
          if(!o.reply){queued='';if(pending?.kind==='回复')pending=null}
        }
@@ -460,10 +487,19 @@ export function createConversation({home,workspace,win,usage,library,onSurf,surf
        if(!peer||peer.url!==b.url)fail('请先核对聊天对象')
        if(b.action==='chatStart'){
          if(active)fail('已在陪聊')
-         const last=await win.command('read',{target:peer})
+         const h=history()
+         const last=await win.command('read',{target:peer,expected:h.cursor})
          if(v!==epoch)return {}
          if(last.unsupported)fail('暂不支持该聊天布局，请检查私信窗口')
-         composing=!!last.composing;checkedAt=now();cursor=last.id;auto=b.auto===true;active=true;next=now()+db.options.minutes*60000
+         cursor=h.cursor
+         if(cursor!==undefined)await receive(last,false)
+         else{
+           cursor=h.cursor=last.id
+           if(last.incoming&&videoConsent(last.incoming)===false)h.videoOff=true
+           await save()
+         }
+         if(v!==epoch)return {}
+         composing=!!last.composing;checkedAt=now();auto=b.auto===true;active=true;next=now()+db.options.minutes*60000
          if(auto&&db.options.surf&&db.options.share&&!history().nextSurf){
            history().nextSurf=now()+db.options.surfMinutes*60000
            try{await save()}catch(e){stop('定时计划保存失败');throw e}

@@ -29,10 +29,16 @@ export function disposition(traits={},state={}){
 }
 
 // Learn only from the current conversation. No raw text, identifiers or model instructions are retained.
+export function videoConsent(text=''){
+  const line=String(text).replace(/\s/g,'')
+  if(/(?:别|不要|不用|不许|不可以|不想让你|不允许|禁止|停止|暂停|少)(?:再|继续|老是|总是|一直|给我|向我|对我|给咱|给俺)*(?:发|推|分享|转发|推荐|给我看)(?:[^，。！？]{0,12}(?:视频|作品|抖音|链接|短片)|了?[。！!~～]*$)|(?:视频|作品|抖音).{0,6}(?:别|不要|不用)再?(?:发|推|分享)|不想(?:再)?(?:看|收到).{0,6}视频/.test(line))return false
+  if(!/[不没否？?]/.test(line)&&/^(?:现在|已经|以后|你|好啦|好了|行了|，|,)*(?:可以|恢复|继续|重新|允许)(?:再|继续|给我|向我)*(?:发|分享|推送|推荐).{0,6}(?:视频|作品|抖音)/.test(line))return true
+}
+
 export function rapport(lines=[]){
   const texts=lines.filter(v=>typeof v==='string'&&v.trim()).slice(-16)
   const last=texts.at(-1)||''
-  const pause=/(?:先忙|忙着呢|开会中|改天聊|回头聊|晚安|睡了|别打扰|先不聊|别再发|不用回|让我静静)/.test(last)
+  const pause=videoConsent(last)===false||/(?:先忙|忙着呢|开会中|改天聊|回头聊|晚安|睡了|别打扰|先不聊|别再发|不用回|让我静静)/.test(last)
   const hurt=/难过|伤心|烦死|难受|好累|焦虑|崩溃|心累|失眠|委屈/.test(last)
   const joy=/拿下|成功了|太好了|好开心|过啦|终于搞定|升职了/.test(last)
   const quip=/哈哈|笑死|绷不住|笑疯/.test(last)

@@ -19,7 +19,14 @@ function fakeSpawn(exitCode = 0) {
       unref() { child.unrefed = true; return child; },
     };
     calls.push(child);
-    queueMicrotask(() => handlers.exit && handlers.exit(exitCode));
+    queueMicrotask(async () => {
+      const version = /soulmate-([\d.]+)\.tgz$/.exec(args.at(-1))?.[1];
+      if (exitCode === 0 && version) {
+        const name = 'dsh-plugin-whale-soulmate';
+        await writeFile(join(opts.cwd, 'node_modules', name, 'package.json'), JSON.stringify({ name, version }));
+      }
+      handlers.exit?.(exitCode);
+    });
     return child;
   };
   return { impl, calls };
@@ -174,4 +181,59 @@ test('self-update: checkNow forces a fresh probe and update-check route returns 
   const body = JSON.parse(out.body);
   assert.equal(body.ok, true);
   assert.equal(body.latest, '0.2.121');
+});
+
+test('self-update: reuse existing store, serialize double clicks and keep restart state', async () => {
+  const { base, pkgRoot, conf } = await env();
+  const store = join(base, 'custom cache');
+  await mkdir(join(store, 'v11'), { recursive: true });
+  await writeFile(join(pkgRoot, '..', '.modules.yaml'), JSON.stringify({ storeDir: join(store, 'v11') }));
+  const { impl, calls } = fakeSpawn();
+  const su = createSelfUpdate({ getConfig: async () => conf, packageRoot: pkgRoot, spawnImpl: impl,
+    bins: { node: process.execPath, pnpm: process.execPath } });
+  const [first, second] = await Promise.all([su.install(), su.install()]);
+  assert.equal(first.ok, true);
+  assert.equal(second.error, 'busy');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args.slice(2, -1), ['--ignore-scripts', '--store-dir', store]);
+  await su.checkNow();
+  assert.equal(su.status().phase, 'installed');
+  su.dispose();
+});
+
+test('self-update: launch failure is retryable and pnpm errors do not expose raw output', async () => {
+  const { pkgRoot, conf } = await env();
+  const { EventEmitter } = await import('node:events');
+  let count = 0;
+  const su = createSelfUpdate({ getConfig: async () => conf, packageRoot: pkgRoot,
+    bins: { node: process.execPath, pnpm: process.execPath }, spawnImpl() {
+      if (!count++) throw new Error('launch failed');
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      queueMicrotask(() => {
+        child.stdout.emit('data', '[ERR_PNPM_UNEXPECTED_STORE] private output');
+        child.emit('close', 1);
+      });
+      return child;
+    } });
+  assert.match((await su.install()).error, /launch failed/);
+  const result = await su.install();
+  assert.match(result.error, /ERR_PNPM_UNEXPECTED_STORE/);
+  assert.doesNotMatch(result.error, /private output/);
+  await su.checkNow();
+  assert.equal(su.status().phase, 'idle');
+  su.dispose();
+});
+
+test('self-update: exit 0 with old files is not success', async () => {
+  const { pkgRoot, conf } = await env();
+  const su = createSelfUpdate({ getConfig: async () => conf, packageRoot: pkgRoot,
+    bins: { node: process.execPath, pnpm: process.execPath },
+    spawnImpl: () => ({ once(event, fn) { if (event === 'exit') queueMicrotask(() => fn(0)); } }),
+  });
+  const result = await su.install();
+  assert.equal(result.ok, false);
+  assert.match(result.error, /核对安装结果失败/);
+  assert.equal(su.status().current, '0.2.119');
+  assert.equal(su.status().phase, 'error');
 });

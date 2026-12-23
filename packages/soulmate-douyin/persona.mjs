@@ -46,10 +46,17 @@ export function companionMemory(messages=[],learn=true){
      const text=safe(m.text,120)
      if(related)video.回应=text
      if(!learn)continue
-     const sign=/不喜欢|别再?发|不爱|没意思|讨厌|无聊|不感兴趣|不要再/.test(text)?-1:/喜欢|爱看|有趣|好看|再来|多发|好笑/.test(text)?1:0
-     if(!sign)continue
-     const direct=categories(text)
-     for(const k of direct.length?direct:related?categories(video.标题):[])votes[k]=sign
+     const parts=text.split(/[，,。；;！!？?\n]|但是|但|不过|而且|可是/u)
+     let prior=0
+     for(const part of parts){
+       if(!part.trim())continue
+       const sign=/不喜欢|别再?发|不爱|没意思|讨厌|无聊|不感兴趣|不要再/.test(part)?-1:/喜欢|爱看|有趣|好看|再来|多发|好笑/.test(part)?1:0
+       const direct=categories(part)
+       if(sign)prior=sign
+       if(sign&&direct.length)for(const k of direct)votes[k]=sign
+       else if(sign&&related&&!categories(text).length)for(const k of categories(video.标题))votes[k]=sign
+       else if(direct.length&&prior&&/^(还有|以及|和)/.test(part))for(const k of direct)votes[k]=prior
+     }
    }
  }
  return {偏好:votes,近期分享:threads.slice(-3)}
@@ -65,7 +72,7 @@ export function createDouyinPersona({home,life,memory,library}){
  async function profile(){
    const [{persona:p},state,live,lib]=await Promise.all([loadConfig(home),loadSoulmateState(home),life?.snapshot?.(),library()])
    const traits=getEffectiveTraits(p)
-   const mood=safe(live?.mood,12)||moods[state.mood]||'平静'
+   const mood=safe(live?.mood||state.feeling,12)||moods[state.mood]||'平静'
    const learned=Array.isArray(p.evolvedTraits)?p.evolvedTraits.join(' '):''
    const prefs=new Set(categories([p.customBody,learned,PRESETS[p.preset]?.description].join(' ')))
    if(lib.options?.learn){

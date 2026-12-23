@@ -31,7 +31,7 @@ export async function probeNpm(fetchImpl, { registryUrl = NPM_REGISTRY_URL } = {
   const latest = String(doc?.['dist-tags']?.latest || '').trim();
   const ver = doc?.versions?.[latest];
   const tarball = String(ver?.dist?.tarball || '').trim();
-  if (!latest || !tarball) return { ok: false, error: 'npm: no latest version' };
+  if (!/^\d+(?:\.\d+){2}$/.test(latest) || !tarball) return { ok: false, error: 'npm: no latest version' };
   return {
     ok: true,
     channel: 'npm',
@@ -47,9 +47,9 @@ export async function probeGithub(fetchImpl, { releasesUrl = GH_RELEASES_URL } =
   const list = await getJson(fetchImpl, releasesUrl);
   let best = null;
   for (const rel of Array.isArray(list) ? list : []) {
-    if (rel?.draft) continue;
+    if (rel?.draft || rel?.prerelease) continue;
     const version = String(rel.tag_name || '').replace(/^v/, '');
-    const asset = (rel.assets || []).find((a) => /^dsh-plugin-whale-soulmate-\d+(\.\d+)*\.tgz$/.test(String(a?.name || '')));
+    const asset = (rel.assets || []).find((a) => a?.name === 'dsh-plugin-whale-soulmate-' + version + '.tgz');
     if (!asset || !/^\d+(\.\d+)*$/.test(version)) continue;
     if (!best || cmpVer(version, best.version) > 0) {
       best = {
@@ -58,7 +58,7 @@ export async function probeGithub(fetchImpl, { releasesUrl = GH_RELEASES_URL } =
         version,
         url: String(asset.browser_download_url || ''),
         bytes: Number(asset.size) || 0,
-        integrity: '',
+        integrity: '', digest: asset.digest || '',
       };
     }
   }
@@ -88,7 +88,7 @@ export async function probeRemoteChannels(fetchImpl, { npm = true, github = true
 /** sha512 SRI (`sha512-<base64>`) check for npm tarballs. Empty integrity = skip. */
 export function verifyIntegrity(bytes, integrity) {
   const m = /^sha512-(.+)$/.exec(String(integrity || ''));
-  if (!m) return true;
+  if (!m) return !integrity;
   const actual = createHash('sha512').update(bytes).digest('base64');
   return actual === m[1];
 }
@@ -101,15 +101,26 @@ export async function downloadUpdateTgz(fetchImpl, candidate, cacheDir) {
   if (!candidate?.url || !candidate.url.startsWith('https://')) {
     throw new Error('update download requires an https url');
   }
-  const res = await fetchImpl(candidate.url, {
-    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
-    redirect: 'follow',
-  });
-  if (!res || !res.ok) throw new Error(`update download failed: HTTP ${res?.status || '?'}`);
-  const bytes = Buffer.from(await res.arrayBuffer());
+  if (!/^\d+(?:\.\d+){2}$/.test(candidate.version)) throw new Error('invalid release version');
+  let bytes;
+  try {
+    const res = await fetchImpl(candidate.url, {
+      signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      redirect: 'follow',
+    });
+    if (!res?.ok) throw new Error('HTTP ' + (res?.status || '?'));
+    if (Number(res.headers?.get('content-length')) > MAX_TGZ_BYTES) throw new Error('update tarball too large');
+    bytes = Buffer.from(await res.arrayBuffer());
+  } catch (cause) {
+    throw Object.assign(new Error('下载中断：' + cause.message), { retryDownload: true });
+  }
   if (!bytes.length) throw new Error('update download empty');
   if (bytes.length > MAX_TGZ_BYTES) throw new Error('update tarball too large');
-  if (candidate.channel === 'npm' && candidate.integrity && !verifyIntegrity(bytes, candidate.integrity)) {
+  if (candidate.channel === 'npm' && !candidate.integrity) throw new Error('缺少 npm 完整性校验信息');
+  if (candidate.digest && candidate.digest !== 'sha256:' + createHash('sha256').update(bytes).digest('hex')) {
+    throw new Error('GitHub SHA256 校验失败');
+  }
+  if (candidate.integrity && !verifyIntegrity(bytes, candidate.integrity)) {
     throw new Error('npm tarball sha512 integrity mismatch');
   }
   if (candidate.channel === 'github' && candidate.bytes && bytes.length !== candidate.bytes) {

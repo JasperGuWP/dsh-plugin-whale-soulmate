@@ -338,3 +338,65 @@ test('DSH manual replies are bound, literal, deduplicated and synced without mod
  await assert.rejects(chat.command(request()))
  assert.equal(env.sent.length,1)
 })
+
+test('quiet hours and daily cap retain the listener and sync without replaying replies',async t=>{
+ const pushed=[]
+ const {env,chat,run,deps}=await setup(t,{status:()=>'',push:(_id,_name,rows)=>pushed.push(rows)})
+ deps.win.watch=()=>()=>{}
+ await run('Settings',{options:{surf:false,proactive:false,limit:1}})
+ await run('Start',{auto:true})
+ env.last={id:'one',incoming:'在吗'};await chat.tick()
+ env.last={id:'two',incoming:'谢谢'};await chat.tick()
+ assert.equal((await chat.snapshot()).listening,true)
+ assert.equal(pushed.at(-1).at(-1).text,'谢谢')
+ env.at+=14*3600000
+ env.last={id:'three',incoming:'明天聊'};await chat.tick()
+ assert.equal((await chat.snapshot()).listening,true)
+ assert.equal(pushed.at(-1).at(-1).text,'明天聊')
+ await run('Stop')
+ env.last={id:'four',incoming:'晚安'}
+ await run('Start',{auto:true})
+ env.at+=9*3600000;await chat.tick()
+ assert.equal(pushed.at(-1).at(-1).text,'晚安')
+ assert.equal(env.sent.length,1);assert.equal(env.prompts.length,1)
+})
+test('turning both proactive switches off never sends a watched link',async t=>{
+ const {env,chat,run}=await setup(t)
+ env.items=[{id:'123456',url:'https://www.douyin.com/video/123456',title:'海边',watched:true,at}]
+ await run('Settings',{options:{surf:false,proactive:false,share:true,minutes:15}})
+ await run('Start',{auto:true});env.at+=901000;await chat.tick()
+ assert.equal(env.sent.length,0);assert.equal(env.prompts.length,0)
+})
+test('video opt-out survives reconnect, ordinary messages and elapsed time until explicit consent',async t=>{
+ const {env,chat,run}=await setup(t)
+ await run('Start',{auto:true})
+ env.last={id:'one',incoming:'别给我发视频了'};await chat.tick()
+ assert.equal(env.prompts.length,0)
+ await run('Stop');await run('Start',{auto:true})
+ env.at+=5*3600000;env.last={id:'two',incoming:'今天好热'};await chat.tick()
+ assert.equal((await chat.snapshot()).surf.due,false)
+ assert.equal(await chat.claimSurf(a.url,false),false)
+ env.last={id:'three',incoming:'可以继续给我发视频了'};await chat.tick()
+ assert.equal((await chat.snapshot()).surf.due,true)
+})
+test('temporary generation failure backs off, retries once after recovery and never resends',async t=>{
+ const {env,chat,run,deps}=await setup(t)
+ let tries=0
+ deps.usage.oneShotLlm=async()=>{if(!tries++)throw Error('offline');return {text:'在呢'}}
+ await run('Start',{auto:true})
+ env.last={id:'new',incoming:'你在吗'};await chat.tick()
+ assert.equal((await chat.snapshot()).active,true)
+ await chat.tick();assert.equal(tries,1)
+ env.at+=31000;await chat.tick();await chat.tick()
+ assert.deepEqual(env.sent,['在呢'])
+})
+
+test('inbound text before an outgoing card is retained without a delayed reply',async t=>{
+ const {env,run,chat}=await setup(t)
+ await run('Start',{auto:true})
+ env.last={id:'card',card:true,batch:[{id:'one',text:'不要再给我发视频了'}]}
+ await chat.tick()
+ assert.equal((await chat.snapshot()).history.at(-1).text,'不要再给我发视频了')
+ assert.equal(env.sent.length,0)
+ assert.equal(await chat.claimSurf(a.url,false),false)
+})

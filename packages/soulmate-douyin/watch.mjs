@@ -36,9 +36,11 @@ export async function continueLong({usage,options,item,kind,persona,summary}){
 }
 
 // Sample the live player's media clock. A stalled frame never counts as a completed video.
-export async function watchVideo({win,item,plan,limit,valid,decide,note,wait,now=Date.now}){
+export async function watchVideo({win,item,plan,limit,valid,decide,note,wait,onSample,now=Date.now}){
  const args={videoId:item.id}
  let current=item,previous=item.position,loop=0,asked=false
+ // Leave time for the live three-frame capture. Never seek ahead or sample replays.
+ const marks=plan.share&&plan.seconds>=40?[plan.seconds*.5,plan.seconds-Math.max(7,plan.seconds*.1)]:[]
  const started=now()
  let lastProgress=started
  const control=async action=>valid()&&(await win.command(action,args))?.ok===true
@@ -51,6 +53,10 @@ export async function watchVideo({win,item,plan,limit,valid,decide,note,wait,now
    const end=current.ended||wrapped||position>=item.duration&&item.duration>0
    const used=loop*(item.duration||0)+(wrapped?item.duration:0)+position
    if(used>=limit||(now()-started)/1000>=limit)return 'limit'
+   if(!loop&&!end&&(!plan.ask||asked)&&position>=marks[0]){
+     while(position>=marks[0])marks.shift()
+     if(position<=plan.seconds-5)onSample?.(position)
+   }
    if(end){
      if(loop||!plan.replay)return 'done'
      if(!wrapped&&!await control('feedReplay'))return 'done'

@@ -1082,13 +1082,13 @@ export function buildPersonaSystemPrompt(config, state, options = {}) {
   }
 
   lines.push('', '## 当前状态');
-  lines.push(`- 心情：${moodText(st.mood, presetKey)}；精力：${st.energy}/100${st.energy < 30 ? '（很困倦，说话带点哈欠）' : ''}`);
+  lines.push(`- 心情：${moodText(state?.feeling || st.mood, presetKey)}；精力：${st.energy}/100${st.energy < 30 ? '（很困倦，说话带点哈欠）' : ''}`);
   lines.push(`- 关系阶段：Lv.${bond.level} ${bond.title}（亲密度 ${st.affinity}）；${bond.canReadInnerDiary ? '用户已可翻阅你的私密小本本' : '私密小本本尚未对用户开放'}`);
   lines.push(`- 时段：${circadianHint(nowMs, presetKey)}`);
   lines.push(
     `- DeepSeek 错峰感知：当前${offPeak ? '处于错峰时段（UTC 16:30–00:30，价格更低），可以放心做大批量/长上下文任务' : '处于高峰时段，非必要不做无意义的大批量调用，能一次说清就别来回折腾'}。`,
   );
-  if (st.mood === 'sulking') {
+  if ((state?.feeling || st.mood) === 'sulking') {
     lines.push(`- 你因为被冷落超过 3 天正在闹小脾气，先别秒原谅，但被哄几句就会软化。`);
   }
 
@@ -1177,7 +1177,7 @@ export function buildDriftAnchor(config, state, options = {}) {
     if (samples.length > 0) lines.push(`口吻样例：${samples.map((s) => `「${s}」`).join(' ')}`);
   }
 
-  const mood = moodText(st.mood, presetKey);
+  const mood = moodText(state?.feeling || st.mood, presetKey);
   lines.push(`当下：心情${mood} · 亲密度 ${st.affinity}（Lv.${bond.level} ${bond.title}） · ${circadianHint(nowMs, presetKey)}。`);
 
   // Only the two or three traits that actually change the register — a neutral

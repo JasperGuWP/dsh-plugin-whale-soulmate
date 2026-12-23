@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join, basename, dirname, isAbsolute } from 'node:path';
 import { appendJsonl } from '../state.mjs';
 import { probeRemoteChannels, downloadUpdateTgz } from './update-channels.mjs';
 
@@ -22,11 +22,32 @@ export function cmpVer(a, b) {
 }
 
 function runtimeBins() {
-  const base = join(homedir(), '.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies');
-  return {
-    node: join(base, 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node'),
-    pnpm: join(base, 'pnpm', 'bin', 'pnpm.cjs'),
-  };
+  const roots = [join(homedir(), '.dsh', 'dsh-runtimes', 'dsh-primary-runtime', 'dependencies')];
+  if (process.resourcesPath) roots.push(join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies'));
+  if (process.env.ELECTRON_RUN_AS_NODE) roots.push(join(dirname(process.execPath), 'resources', 'runtime', 'primary-runtime', 'dependencies'));
+  for (const base of roots) {
+    const node = join(base, 'node', 'bin', process.platform === 'win32' ? 'node.exe' : 'node');
+    const pnpm = join(base, 'pnpm', 'bin', 'pnpm.cjs');
+    if (existsSync(node) && existsSync(pnpm)) return { node, pnpm };
+  }
+}
+
+// pnpm selects a different default store on other drives. Reuse this profile's
+// existing store without changing global settings. v11 writes JSON, older versions YAML.
+async function storeArgs(profileDir) {
+  try {
+    const meta = await readFile(join(profileDir, 'node_modules', '.modules.yaml'), 'utf8');
+    let store;
+    if (meta.trimStart().startsWith('{')) store = JSON.parse(meta).storeDir;
+    else {
+      const raw = /^storeDir:\s*(.+)$/m.exec(meta)?.[1].trim();
+      store = raw?.startsWith('"') ? JSON.parse(raw) : raw?.replace(/^'|'$/g, '');
+    }
+    if (store && isAbsolute(store) && /^v\d+$/.test(basename(store)) && existsSync(store)) {
+      return ['--store-dir', dirname(store)];
+    }
+  } catch { /* No usable metadata: leave pnpm's default intact. */ }
+  return [];
 }
 
 /**
@@ -42,7 +63,8 @@ export function createSelfUpdate(deps) {
   // Test guard: only an INJECTED fetch may hit the network from a source checkout —
   // the repo's own integration boots must never probe npm/GitHub for real.
   const allowRemote = !!deps.fetchImpl || inProfile;
-  const profileDir = join(packageRoot, '..', '..');
+  const [outer, nested] = packageRoot.split(/[\\/]node_modules[\\/]\.pnpm[\\/]/);
+  const profileDir = nested ? outer : dirname(dirname(packageRoot));
   let timer = null;
   let disposed = false;
   let busy = false;
@@ -74,15 +96,23 @@ export function createSelfUpdate(deps) {
     return { best, tgz };
   }
 
-  async function check() {
-    if (disposed) return;
+  let downloads = [];
+  let checking;
+  function check() {
+    if (disposed || busy || state.phase === 'installed') return;
+    return checking ??= probe().finally(() => { checking = null; });
+  }
+
+  async function probe() {
     await readCurrent();
     const cfg = (await (getConfig && getConfig())) || {};
     const u = cfg.update || {};
     const sourceDir = String(u.sourceDir || '').trim();
     const wantNpm = u.checkNpm !== false;
     const wantGithub = u.checkGithub !== false;
+    downloads = [];
     if (!inProfile || u.enabled === false || (!sourceDir && !wantNpm && !wantGithub)) {
+      Object.assign(state, { channels: {}, channelErrors: {}, remoteUrl: '', integrity: '', bytes: 0 });
       state.available = false;
       state.latest = '';
       state.tgz = '';
@@ -110,6 +140,7 @@ export function createSelfUpdate(deps) {
     for (const c of candidates) {
       if (!best || cmpVer(c.version, best.version) > 0) best = c;
     }
+    downloads = candidates.filter(c => c.url && c.version === best?.version);
     state.latest = best ? best.version : '';
     state.channel = best ? best.channel : '';
     state.tgz = best?.tgz || '';
@@ -117,56 +148,80 @@ export function createSelfUpdate(deps) {
     state.integrity = best?.integrity || '';
     state.bytes = best?.bytes || 0;
     state.available = !!best && cmpVer(best.version, state.current) > 0;
-    if (state.phase === 'installed' && !state.available) state.phase = 'idle';
+  }
+
+  async function checkNow() {
+    await check();
+    if (!busy && state.phase === 'error' && state.latest) { state.phase = 'idle'; state.error = ''; }
   }
 
   /** 面板「更新」:远程包先下载+校验到缓存,再 pnpm add;跑完需重启才生效。 */
   async function install() {
+    if (state.phase === 'installed') return { ok: true, version: state.current, needRestart: true, channel: state.channel };
     if (busy) return { ok: false, error: 'busy' };
     if (!inProfile) return { ok: false, error: 'dev copy: self-install disabled' };
-    await check();
-    if (!state.available) return { ok: false, error: 'no newer version on any channel' };
-    const bins = deps.bins || runtimeBins();
-    if (!existsSync(bins.node) || !existsSync(bins.pnpm)) return { ok: false, error: 'dsh runtime node/pnpm not found' };
     busy = true;
     state.phase = 'installing';
     state.error = '';
-    let target = state.tgz;
+    let step = '检查更新';
     try {
+      await (checking || probe());
+      if (!state.available) throw new Error(Object.values(state.channelErrors).join(' / ') || '没有可安装的新版本');
+      step = '安装';
+      const bins = deps.bins || runtimeBins();
+      if (!bins || !existsSync(bins.node) || !existsSync(bins.pnpm)) throw new Error('未找到 DSH 的 Node 或 pnpm 运行环境');
+      let target = state.tgz;
       if (!target || !existsSync(target)) {
-        if (!state.remoteUrl) { busy = false; state.phase = 'error'; state.error = 'no tarball on the winning channel'; return { ok: false, error: state.error }; }
+        step = '下载更新';
+        if (!downloads.length) throw new Error('未找到安装包');
         const cacheDir = deps.cacheDir || join(homedir(), '.dsh', 'soulmate', 'cache', 'updates');
-        target = await downloadUpdateTgz(fetchImpl, {
-          channel: state.channel, version: state.latest, url: state.remoteUrl,
-          integrity: state.integrity, bytes: state.bytes,
-        }, cacheDir);
+        for (const candidate of downloads) {
+          try {
+            // A mirror must satisfy the original npm hash as well as its own metadata.
+            target = await downloadUpdateTgz(fetchImpl, {
+              ...candidate, integrity: downloads[0].integrity || candidate.integrity,
+            }, cacheDir);
+            state.channel = candidate.channel;
+            break;
+          } catch (err) {
+            if (!err.retryDownload || candidate === downloads.at(-1)) throw err;
+          }
+        }
+      }
+      step = '安装';
+      // Published bundles already contain the built client.
+      const args = [bins.pnpm, 'add', '--ignore-scripts', ...await storeArgs(profileDir), target];
+      await new Promise((resolve, reject) => {
+        const child = spawnImpl(bins.node, args, { cwd: profileDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 300_000 });
+        let output = '';
+        const capture = chunk => { output = (output + chunk).slice(-8192); };
+        child.stdout?.on('data', capture);
+        child.stderr?.on('data', capture);
+        child.once('error', err => reject(new Error(err.code || '无法启动 pnpm')));
+        child.once(child.stdout ? 'close' : 'exit', (code, signal) => {
+          if (signal) return reject(new Error('pnpm 安装超时或中断（' + signal + '）'));
+          if (code === 0) return resolve();
+          // Do not expose raw logs, local paths, or registry credentials.
+          const reason = output.match(/\b(?:ERR_PNPM_[A-Z0-9_]+|EPERM|EACCES|EBUSY|ENOSPC|ETIMEDOUT|ECONNRESET)\b/)?.[0];
+          reject(new Error('pnpm add exited ' + (code ?? 1) + (reason ? ' · ' + reason : '')));
+        });
+      });
+      step = '核对安装结果';
+      // With isolated pnpm the old virtual store path can survive after the link switches.
+      const manifest = join(profileDir, 'node_modules', 'dsh-plugin-whale-soulmate', 'package.json');
+      const installed = await readFile(manifest, 'utf8').then(JSON.parse).catch(() => null);
+      if (installed?.name !== 'dsh-plugin-whale-soulmate' || installed.version !== state.latest) {
+        throw new Error('目标版本 ' + state.latest + '，实际版本 ' + (installed?.version || '无法读取'));
       }
     } catch (err) {
-      busy = false;
       state.phase = 'error';
-      state.error = `下载更新失败：${err?.message || err}（网络受限时可配置代理或改用本地源目录）`;
+      state.error = step + '失败：' + (err?.message || err);
       log(state.error);
       return { ok: false, error: state.error };
+    } finally {
+      busy = false;
     }
     const version = state.latest;
-    // pnpm ≥10 gates dependency build scripts per exact specifier (allowBuilds); a
-    // fresh tgz path is never on the list, so plain `pnpm add` exits 1 with
-    // IGNORED_BUILDS even though the install itself succeeded. Our own published
-    // tarball is the only dependency being added here, and it ships the built
-    // client.js — allowing its scripts for this one invocation is safe and keeps
-    // one-click update working on any machine without editing workspace config.
-    const code = await new Promise((resolve) => {
-      const child = spawnImpl(bins.node, [bins.pnpm, 'add', '--config.dangerouslyAllowAllBuilds=true', target], { cwd: profileDir, stdio: 'ignore', windowsHide: true });
-      child.once('exit', (c) => resolve(c == null ? 1 : c));
-      child.once('error', () => resolve(1));
-    });
-    busy = false;
-    if (code !== 0) {
-      state.phase = 'error';
-      state.error = `pnpm add exited ${code}`;
-      log(state.error);
-      return { ok: false, error: state.error };
-    }
     state.phase = 'installed';
     state.current = version;
     state.available = false;
@@ -197,7 +252,7 @@ export function createSelfUpdate(deps) {
     await check();
     const cfg = (await (getConfig && getConfig())) || {};
     const sec = Number(cfg.update && cfg.update.intervalSec);
-    timer = setInterval(() => { check(); }, (Number.isFinite(sec) && sec >= 30 ? sec : DEFAULT_INTERVAL_SEC) * 1000);
+    timer = setInterval(() => { check()?.catch(err => log(err.message)); }, (Number.isFinite(sec) && sec >= 30 ? sec : DEFAULT_INTERVAL_SEC) * 1000);
     timer.unref?.();
   }
 
@@ -207,5 +262,5 @@ export function createSelfUpdate(deps) {
     if (timer) { clearInterval(timer); timer = null; }
   }
 
-  return { begin, dispose, install, restart, status: () => ({ ...state, inProfile }), checkNow: check };
+  return { begin, dispose, install, restart, status: () => ({ ...state, inProfile }), checkNow };
 }

@@ -21,10 +21,10 @@ test('interest tiers respect the actual length and the user cap',()=>{
  assert.equal(planWatch(.99,Infinity,180).seconds,30)
 })
 
-async function simulate(frames,{score=1,duration=10,limit=180,decision=true,cancel=false}={}){
+async function simulate(frames,{score=1,duration=10,limit=180,decision=true,cancel=false,onSample}={}){
  let now=0,active=true,decisions=0
  const actions=[],item={id:'a',position:0,duration}
- const result=await watchVideo({item,plan:planWatch(score,duration,limit),limit,valid:()=>active,
+ const result=await watchVideo({item,onSample,plan:planWatch(score,duration,limit),limit,valid:()=>active,
    now:()=>now,note:()=>{},wait:async ms=>{now+=ms},
    decide:async()=>{decisions++;if(cancel)active=false;return decision},
    win:{command:async(op,args)=>{
@@ -64,4 +64,14 @@ test('long video decisions are metered and require an explicit CONTINUE',async()
    assert.equal(await continueLong({...request,usage}),text==='CONTINUE')
  }
  assert.equal(await continueLong({...request,usage:{meteredCall:async()=>({blocked:true})}}),false)
+})
+
+test('long video samples track watched time, skip and changes cancel later samples',async()=>{
+ const samples=[],opts={duration:400,score:.9,onSample:p=>samples.push(p)}
+ await simulate([12,89,90,91,162,170,180],opts)
+ assert.deepEqual(samples,[90,162])
+ samples.length=0
+ await simulate([12,90],{...opts,decision:false})
+ await simulate([12,{id:'other',position:90}],opts)
+ assert.deepEqual(samples,[])
 })

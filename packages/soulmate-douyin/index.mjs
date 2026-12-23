@@ -91,7 +91,7 @@ export function createDouyin({home,services,life,memory,usage,makeWindow=createW
    const last=await win.command('read',{target:c.peer})
    if(last.composing||last.unsupported)return {ok:false,error:'请先处理输入框草稿或核对当前聊天'}
    if(closed||trip||!await chat.claimSurf(c.peer.url,scheduled))return {ok:false,error:'计划未到期或会话正在处理消息'}
-   const job=trip={url:c.peer.url,seen:new Set(),count:0,shared:0,miss:0,message:'正在打开推荐页'}
+   const job=trip={scheduled,url:c.peer.url,seen:new Set(),count:0,shared:0,miss:0,message:'正在打开推荐页'}
    try{
      const result=await win.command('feedBegin')
      if(!result.ready||closed||trip!==job)throw Error(result.issue||'未能启动推荐页')
@@ -114,6 +114,7 @@ export function createDouyin({home,services,life,memory,usage,makeWindow=createW
    const valid=()=>!closed&&trip===job
    if(!valid())return
    const c=await chat.snapshot()
+   if(job.scheduled&&!c.options.surf)return stopTrip('已取消自动冲浪')
    if(!c.active||!c.auto||c.peer?.url!==job.url||c.hold)return stopTrip('会话已切换或进入免打扰，冲浪已暂停')
    const item=await win.command('feedItem')
    if(!valid())return
@@ -128,14 +129,27 @@ export function createDouyin({home,services,life,memory,usage,makeWindow=createW
    const plan=planWatch(await persona.watchFraction(item.title,chat.accountHistory()),item.duration,limit)
    const note=message=>{if(valid())job.message=message}
    note(plan.kind+' · '+(plan.ask?'先看 12 秒':item.duration&&plan.seconds>=item.duration?'看到结尾':'预计观看 '+Math.round(plan.seconds)+' 秒'))
-   const eligible=()=>valid()&&state.options.videoMode===options.videoMode&&state.options.provider===options.provider&&state.options.model===options.model
-   const sample=!job.blocked&&options.videoMode&&plan.share?win.command(options.videoMode==='full'?'feedSample':'feedSubtitle',{videoId:item.id}).catch(()=>null):null
-   let analysis
-   const describe=()=>analysis??=(async()=>{
-     if(!sample||!eligible())return ''
-     return understand({sample:await sample,item,options,usage,transcribe,valid:eligible})
-   })()
-   const result=await watchVideo({win,item,plan,limit,valid,note,
+   const {videoMode,provider,model}=options
+   const eligible=()=>valid()&&state.options.videoMode===videoMode&&state.options.provider===provider&&state.options.model===model
+   const clips=[]
+   const capture=position=>{
+     if(job.blocked||!options.videoMode||!plan.share||!eligible())return
+     const sample=win.command(options.videoMode==='full'?'feedSample':'feedSubtitle',{videoId:item.id}).catch(()=>null)
+     clips.push({position:Math.round(position||0),sample})
+   }
+   capture(item.position)
+   const describe=async()=>{
+     const parts=[]
+     for(const clip of clips){
+       if(!eligible())return ''
+       const sample=await clip.sample
+       if(!eligible())return ''
+       clip.text??=await understand({sample,item,options,usage,transcribe,valid:eligible})
+       if(clip.text)parts.push(clips.length===1?clip.text:clip.position+'秒 '+clip.text.slice(0,145))
+     }
+     return parts.join(' · ')
+   }
+   const result=await watchVideo({win,item,plan,limit,valid,note,onSample:capture,
      decide:async()=>continueLong({usage,options,item,kind:plan.kind,persona,summary:await describe()}),
      wait:ms=>new Promise(resolve=>{job.timer=setTimeout(resolve,ms);job.timer.unref?.()})})
    if(!valid())return
@@ -154,7 +168,7 @@ export function createDouyin({home,services,life,memory,usage,makeWindow=createW
    if(!valid())return
    if(paused?.ok){
        note('DSH 正在判断是否值得分享')
-       const share=await chat.nativeShare({...row,summary},eligible)
+       const share=await chat.nativeShare({...row,summary:eligible()?summary:''},eligible)
        if(!valid())return
        if(share.issue)return stopTrip(share.issue)
        if(share.blocked){job.blocked=true;note('自动额度不足，仅浏览')}
@@ -299,6 +313,7 @@ export function createDouyin({home,services,life,memory,usage,makeWindow=createW
      }
      return startTrip()
    }
+   if(trip?.scheduled&&action==='chatSurf'&&b.enabled===false)stopTrip('已取消自动冲浪')
    if(trip&&!['stop','close','chatStop','chatReceipt','chatSurf','chatInterval'].includes(action))return {ok:false,error:'自动冲浪中，请先停止本轮'}
    if(trip&&action!=='chatReceipt'&&action!=='chatSurf'&&action!=='chatInterval'){stopTrip('本轮已停止');if(action==='stop')return {hint:'已停止冲浪，私信继续监听'}}
    if(action==='autoConnect')return connectPrimary()
@@ -494,6 +509,7 @@ export function createDouyin({home,services,life,memory,usage,makeWindow=createW
    busy=true
    try{
      const c=await chat.snapshot()
+     if(action==='surfShare'&&(!c.options.surf||!c.options.share))return {ok:false,error:'自动冲浪或分享已关闭'}
      if(action==='autoSurf')return {ok:true,...await startTrip(true)}
      if(action==='autoConnect'&&c.active)return {ok:true,hint:'已连接'}
      return {ok:true,...await run({action,confirm:true})}

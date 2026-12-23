@@ -36,7 +36,7 @@ export function personaVoiceBrief(persona = {}, state = {}) {
   // 2026-11-25 群事故：dark-hunter 的口癖样例情境（有人起哄/有人过界）被 flash 模型
   // 当成真实事件编进主动消息。样例必须显式标注「只学语气」。
   if (catchphrases) bits.push(`口吻参考（只学语气，样例里的情境不是真事，不得当成发生过复述）：${catchphrases}`);
-  const mood = MOOD_SHORT[str(state?.mood).trim()];
+  const mood = !state?.feeling && MOOD_SHORT[str(state?.mood).trim()];
   if (mood) bits.push(`当下心情：${mood}`);
   if (preset || persona.traits) bits.push(disposition(t,state).cue);
   return bits.join('。');

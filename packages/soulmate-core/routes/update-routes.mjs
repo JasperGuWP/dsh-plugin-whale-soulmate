@@ -17,7 +17,7 @@ export function updateRoutes({ selfUpdate }) {
           if (typeof selfUpdate.checkNow === 'function') await selfUpdate.checkNow();
           return jsonOut(200, { ok: true, ...selfUpdate.status() });
         } catch (err) {
-          return jsonOut(200, { ok: false, error: err instanceof Error ? err.message : String(err), ...selfUpdate.status() });
+          return jsonOut(200, { ...selfUpdate.status(), ok: false, error: err instanceof Error ? err.message : String(err) });
         }
       },
     },

@@ -100,7 +100,14 @@ function fakeSpawn(exitCode = 0) {
     const handlers = {};
     const child = { exe, args, opts, once(ev, fn) { handlers[ev] = fn; return child; }, unref() { return child; } };
     calls.push(child);
-    queueMicrotask(() => handlers.exit && handlers.exit(exitCode));
+    queueMicrotask(async () => {
+      const version = /soulmate-([\d.]+)\.tgz$/.exec(args.at(-1))?.[1];
+      if (exitCode === 0 && version) {
+        const name = 'dsh-plugin-whale-soulmate';
+        await writeFile(join(opts.cwd, 'node_modules', name, 'package.json'), JSON.stringify({ name, version }));
+      }
+      handlers.exit?.(exitCode);
+    });
     return child;
   };
   return { impl, calls };
@@ -204,4 +211,33 @@ test('self-update: all remote channels down + no local source → honest not-ava
   assert.match(st.channelErrors.npm, /offline/);
   assert.match(st.channelErrors.github, /offline/);
   su.dispose();
+});
+test('channels: exclude prereleases and mismatched asset versions', async () => {
+  const result = await probeGithub(async () => jsonRes([{ ...GH_LIST[0], prerelease: true }, { ...GH_LIST[0], tag_name: 'v0.2.202' }]));
+  assert.equal(result.ok, false);
+});
+
+test('self-update: switch to same-version GitHub after npm HTTP failure and enforce npm hash', async () => {
+  for (const valid of [true, false]) {
+    const { base, pkgRoot } = await env();
+    const { impl, calls } = fakeSpawn();
+    const doc = structuredClone(NPM_DOC);
+    const releases = structuredClone(GH_LIST);
+    releases[0].assets[0].size = 3;
+    doc.versions['0.2.201'].dist.integrity = 'sha512-' + createHash('sha512').update('abc').digest('base64');
+    const su = createSelfUpdate({ packageRoot: pkgRoot, getConfig: async () => ({}),
+      spawnImpl: impl, bins: { node: process.execPath, pnpm: process.execPath }, cacheDir: join(base, 'cache'),
+      fetchImpl: async url => {
+        if (url.includes('api.github.com')) return jsonRes(releases);
+        if (!url.endsWith('.tgz')) return jsonRes(doc);
+        if (url.includes('registry.npmjs.org')) return jsonRes({}, 503);
+        return { ok: true, arrayBuffer: async () => Buffer.from(valid ? 'abc' : 'xxx') };
+      },
+    });
+    const result = await su.install();
+    assert.equal(result.ok, valid);
+    assert.equal(calls.length, valid ? 1 : 0);
+    if (valid) assert.equal(result.channel, 'github');
+    else assert.match(result.error, /integrity/);
+  }
 });
